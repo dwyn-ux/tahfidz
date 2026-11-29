@@ -3512,7 +3512,10 @@ const Admin = (() => {
             <div class="section-title" style="margin:0">Riwayat Jurnal Kajian / Ta’lim</div>
             <div class="muted" style="font-size:12px;margin-top:2px">Seluruh catatan jurnal kajian yang sudah diinput oleh para ustadz.</div>
           </div>
-          <span class="badge blue" id="talim-jurnal-count">0 jurnal</span>
+          <div class="row center" style="gap:8px;flex-wrap:wrap">
+            ${Store.hasFeature('raport') ? '<button class="clay-btn secondary" id="btn-admin-talim-nilai" type="button">Input Nilai Kajian</button>' : ''}
+            <span class="badge blue" id="talim-jurnal-count">0 jurnal</span>
+          </div>
         </div>
         <div class="row mb" style="gap:10px">
           <div style="flex:1;min-width:160px">${UI.field('Filter Ustadz', `<select class="clay-select" id="talim-jurnal-ustadz"></select>`)}</div>
@@ -3884,6 +3887,10 @@ const Admin = (() => {
       };
     });
   };
+  const btnAdminNilai = document.getElementById('btn-admin-talim-nilai');
+  if (btnAdminNilai && typeof Ustadz !== 'undefined' && Ustadz.talimNilaiModal) {
+    btnAdminNilai.onclick = () => Ustadz.talimNilaiModal();
+  }
   document.getElementById('talim-jurnal-ustadz').onchange = renderTalimJurnal;
   document.getElementById('talim-jurnal-mapel').onchange = renderTalimJurnal;
   Shared.bindSearchInput(document.getElementById('talim-jurnal-cari'), renderTalimJurnal);

@@ -1178,6 +1178,20 @@ const Store = (() => {
     }).filter(Boolean);
   }
 
+  function talimTeachersForSantriMapel(santri, mapelKey) {
+    if (!mapelKey) return [];
+    const classKey = santri ? talimClassKey(tingkatForSantri(santri), kelasForSantri(santri)) : '';
+    const hasClass = !!(classKey && classKey !== '|');
+    const targetName = (findTalimMapel(mapelKey)?.nama || String(mapelKey)).trim().toLowerCase();
+    return (db.ustadz || []).filter(u =>
+      talimAssignmentsForUstadz(u).some(a => {
+        const mapelMatch = a.mapel.id === mapelKey || String(a.mapel.nama || '').trim().toLowerCase() === targetName;
+        if (!mapelMatch) return false;
+        return !hasClass || a.kelasKeys.includes(classKey);
+      })
+    );
+  }
+
   function search(q) {
     const s = q.toLowerCase().trim();
     if (!s || s.length < 1) return { santri: [], wali: [], ustadz: [], halaqah: [], users: [], surah: [] };
@@ -1830,7 +1844,7 @@ const Store = (() => {
     activeProgramsForSantri, enabledPrograms, halaqahForSantriProgram, halaqahForSantri, santriHasProgram, santriHasHalaqah, programsForSantriHalaqah, configureSantriPrograms, programSummaryForSantri, halaqahSummaryForSantri,
     tingkatOptions, kelasOptions, tingkatForSantri, kelasForSantri, normalizeSantriEducation, kelasLabel, educationLabel,
     simpanTingkat, hapusTingkat, simpanKelas, hapusKelas, tingkatAda, kelasDipakaiDiTalim, jumlahSantriKelas, naturalKelasSort,
-    uploadKitab, talimMapel, findTalimMapel, talimClassKey, talimClassFromKey, talimClassLabel, talimAssignmentsForUstadz, talimMalamSettings, jurnalTalimForSantri, TALIM_SESI, TALIM_SESI_ALIASES, isTalimSesi, search,
+    uploadKitab, talimMapel, findTalimMapel, talimClassKey, talimClassFromKey, talimClassLabel, talimAssignmentsForUstadz, talimTeachersForSantriMapel, talimMalamSettings, jurnalTalimForSantri, TALIM_SESI, TALIM_SESI_ALIASES, isTalimSesi, search,
     waSend, waLog, waReady, waAutoEnabled, waSendWali, waNomorWali, waCleanPhone, healWaliRelations, waStatus, waQrDataUrl, waLogServer,
     waAutoTriggerSettings, waReportContentSettings, waAutoHour, waAutoReminder, waQueueStatus, waStopQueue, waLogout, waPreviewTest, waSendTestRecap, waAbsensiMessage,
     lastZiyadah, lastHafalan, totalHafalanSantri, totalMurojaahSantri, avgNilai, kehadiranBulan, kehadiranRentang, dedupeKehadiran,

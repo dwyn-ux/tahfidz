@@ -1102,8 +1102,9 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
       <div class="clay-card">
         <div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
           <div><div class="section-title" style="margin:0">Jurnal Kemajuan Kajian</div><div class="muted" style="font-size:13px">Gunakan tombol Lanjutkan pada histori untuk memakai data jurnal sebelumnya.</div></div>
-          <div class="row" style="gap:8px">
+          <div class="row" style="gap:8px;flex-wrap:wrap">
             <button class="clay-btn ghost" id="btn-talim-absen">Absensi Kajian</button>
+            ${Store.hasFeature('raport') ? '<button class="clay-btn secondary" id="btn-talim-nilai" type="button">Input Nilai</button>' : ''}
             <button class="clay-btn primary" id="btn-talim-add">+ Isi Jurnal</button>
           </div>
         </div>
@@ -1112,6 +1113,8 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
       </div>`;
     const btnTalimAbs = document.getElementById('btn-talim-absen');
     if (btnTalimAbs) btnTalimAbs.onclick = () => App.navigate('ustadz_talim_absensi');
+    const btnTalimNilai = document.getElementById('btn-talim-nilai');
+    if (btnTalimNilai) btnTalimNilai.onclick = () => talimNilaiModal();
     document.getElementById('btn-talim-add').onclick = () => talimForm();
     document.querySelectorAll('[data-continue-talim]').forEach(btn => {
       btn.onclick = () => {
@@ -1131,6 +1134,274 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
         }
       };
     });
+  }
+
+  function talimNilaiModal() {
+    const db = Store.get();
+    const cfg = db.settings || {};
+    const session = Store.getSession();
+    const isAdmin = session?.role === 'admin';
+    const currentUstadz = Store.findUstadz(session?.refId);
+    const tahunOpts = [...new Set([...(db.tahunAjaran || ['2024/2025', '2025/2026', '2026/2027']), cfg.tahunAjaran].filter(Boolean))];
+    const semOpts = [...new Set([...(db.semester || ['Ganjil', 'Genap']), cfg.semester].filter(Boolean))];
+
+    const getAssignmentsForSelection = (teacherId) => {
+      if (!isAdmin) return Store.talimAssignmentsForUstadz(currentUstadz);
+      if (teacherId) return Store.talimAssignmentsForUstadz(Store.findUstadz(teacherId));
+      const allMap = new Map();
+      (db.ustadz || []).forEach(u => {
+        Store.talimAssignmentsForUstadz(u).forEach(a => {
+          if (!allMap.has(a.mapel.id)) allMap.set(a.mapel.id, new Set());
+          a.kelasKeys.forEach(k => allMap.get(a.mapel.id).add(k));
+        });
+      });
+      return Store.talimMapel().map(m => ({ mapel: m, kelasKeys: [...(allMap.get(m.id) || [])] }));
+    };
+
+    const assignedTeachers = (db.ustadz || [])
+      .filter(u => Store.talimAssignmentsForUstadz(u).length > 0)
+      .slice()
+      .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+
+    const initialTeacherId = isAdmin ? (assignedTeachers[0]?.id || '') : (currentUstadz?.id || '');
+    const initialAssignments = getAssignmentsForSelection(initialTeacherId);
+
+    if (!isAdmin && !initialAssignments.length) {
+      UI.openModal({
+        title: 'Input Nilai Mapel Kajian',
+        bodyHTML: '<div class="empty">Anda belum memiliki penugasan mengajar mapel Kajian.<br><span class="muted">Minta Admin mengatur mapel &amp; kelas pada menu Kajian → Penugasan Mengajar Ustadz.</span></div>',
+        actions: [{ label: 'Tutup', cls: 'primary', onClick: (m, c) => c() }]
+      });
+      return;
+    }
+
+    const bodyHTML = `
+      <div class="muted" style="font-size:12.5px;margin-bottom:10px">
+        ${isAdmin
+          ? 'Pilih guru pengampu &amp; mapel kajian untuk menginput nilai santri di kelas yang diampu (lintas halaqah).'
+          : 'Daftar santri otomatis mengikuti kelas pada penugasan mapel Kajian yang Anda ampu (tidak dibatasi halaqah).'}
+      </div>
+      <div class="row" style="gap:10px;flex-wrap:wrap">
+        <div style="flex:1;min-width:130px">${UI.field('Tahun Ajaran', `<select class="clay-select" id="tn-ta">${UI.optionsFromList(tahunOpts.map(v => ({ v, l: v })), 'v', 'l', cfg.tahunAjaran || tahunOpts[0])}</select>`)}</div>
+        <div style="flex:1;min-width:110px">${UI.field('Semester', `<select class="clay-select" id="tn-sem">${UI.optionsFromList(semOpts.map(v => ({ v, l: v })), 'v', 'l', cfg.semester || semOpts[0])}</select>`)}</div>
+        ${isAdmin ? `<div style="flex:1;min-width:160px">${UI.field('Guru Pengampu', `<select class="clay-select" id="tn-ustadz"><option value="">Semua Pengampu</option>${UI.optionsFromList(assignedTeachers, 'id', 'nama', initialTeacherId)}</select>`)}</div>` : ''}
+        <div style="flex:1;min-width:155px">${UI.field('Mapel Kajian', `<select class="clay-select" id="tn-mapel"></select>`)}</div>
+        <div style="flex:1;min-width:160px">${UI.field('Kelas Diampu', `<select class="clay-select" id="tn-kelas"></select>`)}</div>
+      </div>
+      <div class="clay-card pad-sm" style="background:var(--bg);margin:10px 0">
+        <div style="font-weight:600;font-size:12.5px;margin-bottom:6px">Materi / Bab Dicapai (Opsional Terapkan ke Semua)</div>
+        <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+          <div style="flex:2;min-width:180px"><input class="clay-input" id="tn-bulk-cap" placeholder="Contoh: Bab 1 s.d. Bab 6"></div>
+          <div style="flex:2;min-width:160px"><input class="clay-input" id="tn-bulk-cap-ar" dir="rtl" placeholder="الموضوع بالعربية (اختياري)"></div>
+          <button class="clay-btn sm secondary" type="button" id="tn-btn-apply-cap">Terapkan ke Semua Baris</button>
+        </div>
+      </div>
+      <div id="tn-table-wrap"></div>`;
+
+    let currentRows = [];
+    const modal = UI.openModal({
+      title: 'Input Nilai Mapel Kajian',
+      sub: isAdmin ? 'Penilaian per kelas &amp; guru pengampu' : `Pengampu: ${currentUstadz?.nama || 'Ustadz'}`,
+      cls: 'modal-lg',
+      bodyHTML,
+      actions: [
+        { label: 'Batal', cls: 'ghost', onClick: (m, c) => c() },
+        { label: 'Simpan Nilai Kajian', cls: 'primary', onClick: async (m, c) => {
+          if (!currentRows.length) { UI.toast('Tidak ada data santri untuk disimpan', 'error'); return; }
+          const ta = m.querySelector('#tn-ta').value;
+          const sem = m.querySelector('#tn-sem').value;
+          const mapelId = m.querySelector('#tn-mapel').value;
+          const mapelObj = Store.findTalimMapel(mapelId);
+          if (!mapelObj) { UI.toast('Pilih mapel kajian terlebih dahulu', 'error'); return; }
+
+          const storeDb = Store.get();
+          if (!Array.isArray(storeDb.raport)) storeDb.raport = [];
+          const pengampuId = isAdmin ? (m.querySelector('#tn-ustadz')?.value || '') : (currentUstadz?.id || '');
+          const pengampuObj = pengampuId ? Store.findUstadz(pengampuId) : null;
+
+          let updatedCount = 0;
+          currentRows.forEach((rowMeta, idx) => {
+            const valInp = m.querySelector(`[data-tn-nilai="${idx}"]`);
+            const capInp = m.querySelector(`[data-tn-cap="${idx}"]`);
+            const capArInp = m.querySelector(`[data-tn-cap-ar="${idx}"]`);
+            if (!valInp) return;
+
+            const rawVal = valInp.value.trim();
+            const numVal = rawVal === '' ? null : Math.max(0, Math.min(100, Math.round(Number(rawVal) || 0)));
+            const capTxt = (capInp ? capInp.value.trim() : '') || rowMeta.defaultCapaian;
+            const capArTxt = capArInp ? capArInp.value.trim() : '';
+
+            const existing = Store.raportFor(rowMeta.s.id, ta, sem);
+            const hadPrevEntry = !!(existing && existing.nilaiKajian && existing.nilaiKajian[mapelId]);
+            if (numVal === null && !hadPrevEntry && capTxt === rowMeta.defaultCapaian && !capArTxt) return;
+
+            const nextKajian = Object.assign({}, (existing && existing.nilaiKajian) || {});
+            nextKajian[mapelId] = {
+              mapel: mapelObj.nama,
+              kitab: mapelObj.kitabNama || rowMeta.kitab || '',
+              capaian: capTxt,
+              capaianArab: capArTxt,
+              nilai: numVal && numVal > 0 ? numVal : null,
+              pengampuId: pengampuObj?.id || pengampuId || '',
+              pengampuNama: pengampuObj?.nama || ''
+            };
+
+            if (existing) {
+              existing.nilaiKajian = nextKajian;
+              existing._created = Date.now();
+            } else {
+              storeDb.raport.push({
+                id: Store.uid('rp'),
+                santriId: rowMeta.s.id,
+                ustadzId: '',
+                tahunAjaran: ta,
+                semester: sem,
+                sikap: 'Baik',
+                catatan: '',
+                rekomendasi: '',
+                nilaiKajian: nextKajian,
+                _created: Date.now()
+              });
+            }
+            updatedCount++;
+          });
+
+          if (!updatedCount) {
+            UI.toast('Isi minimal satu nilai santri sebelum menyimpan', 'error');
+            return;
+          }
+          if (await Store.save()) {
+            Store.log(`Input nilai kajian ${mapelObj.nama} (${ta} ${sem}, ${updatedCount} santri)`);
+            UI.toast(`Nilai ${mapelObj.nama} untuk ${updatedCount} santri tersimpan ✓`, 'success');
+            c();
+          }
+        } }
+      ]
+    });
+
+    const el = modal.modal;
+    const taEl = el.querySelector('#tn-ta');
+    const semEl = el.querySelector('#tn-sem');
+    const ustEl = el.querySelector('#tn-ustadz');
+    const mapelEl = el.querySelector('#tn-mapel');
+    const kelasEl = el.querySelector('#tn-kelas');
+    const bulkCapEl = el.querySelector('#tn-bulk-cap');
+    const bulkCapArEl = el.querySelector('#tn-bulk-cap-ar');
+    const wrapEl = el.querySelector('#tn-table-wrap');
+
+    const periodRange = (ta, sem) => {
+      const m = String(ta || '').match(/^(\d{4})\s*\/\s*(\d{4})$/);
+      if (m) return sem === 'Genap' ? { dari: `${m[2]}-01-01`, sampai: `${m[2]}-06-30` } : { dari: `${m[1]}-07-01`, sampai: `${m[1]}-12-31` };
+      const y = new Date().getFullYear();
+      return sem === 'Genap' ? { dari: `${y}-01-01`, sampai: `${y}-06-30` } : { dari: `${y}-07-01`, sampai: `${y}-12-31` };
+    };
+
+    const syncControlsAndRender = (resetSelection = false) => {
+      const teacherId = isAdmin ? (ustEl?.value || '') : (currentUstadz?.id || '');
+      const assignments = getAssignmentsForSelection(teacherId);
+      const prevMapel = resetSelection ? '' : mapelEl.value;
+      const selMapel = assignments.some(a => a.mapel.id === prevMapel) ? prevMapel : (assignments[0]?.mapel.id || '');
+      mapelEl.innerHTML = assignments.length
+        ? UI.optionsFromList(assignments.map(a => ({ v: a.mapel.id, l: a.mapel.nama })), 'v', 'l', selMapel)
+        : '<option value="">Belum ada mapel</option>';
+
+      const activeAssign = assignments.find(a => a.mapel.id === mapelEl.value);
+      const assignedKeys = activeAssign ? activeAssign.kelasKeys : [];
+      const prevKelas = resetSelection ? '' : kelasEl.value;
+      const kelasChoices = assignedKeys.map(k => ({ v: k, l: Store.talimClassLabel(k) }));
+      if (assignedKeys.length > 1) kelasChoices.unshift({ v: 'ALL', l: `Semua Kelas Diampu (${assignedKeys.length})` });
+      const selKelas = kelasChoices.some(c => c.v === prevKelas) ? prevKelas : (kelasChoices[0]?.v || '');
+      kelasEl.innerHTML = kelasChoices.length
+        ? UI.optionsFromList(kelasChoices, 'v', 'l', selKelas)
+        : '<option value="">Belum ada kelas</option>';
+
+      renderStudentRows(assignedKeys);
+    };
+
+    const renderStudentRows = (assignedKeys) => {
+      const ta = taEl.value;
+      const sem = semEl.value;
+      const mapelId = mapelEl.value;
+      const selKelas = kelasEl.value;
+      const targetKeys = (!selKelas || selKelas === 'ALL') ? assignedKeys : [selKelas];
+      const targetSet = new Set(targetKeys);
+      const range = periodRange(ta, sem);
+      const mapelObj = Store.findTalimMapel(mapelId);
+
+      const students = (db.santri || [])
+        .filter(s => s && s.status !== 'Nonaktif')
+        .filter(s => targetSet.has(Store.talimClassKey(Store.tingkatForSantri(s), Store.kelasForSantri(s))))
+        .slice()
+        .sort((a, b) => Store.educationLabel(a).localeCompare(Store.educationLabel(b), 'id') || a.nama.localeCompare(b.nama, 'id'));
+
+      let sampleJournalBab = '';
+      currentRows = students.map(s => {
+        const journals = Store.jurnalTalimForSantri(s, range.dari, range.sampai)
+          .filter(j => j.mapelId === mapelId || (mapelObj && j.mapel === mapelObj.nama));
+        const first = journals[0] || {};
+        const last = journals[journals.length - 1] || {};
+        const babAwal = first.bab || '', babAkhir = last.bab || '';
+        const babSpan = (babAwal && babAkhir && babAwal !== babAkhir) ? `${babAwal} → ${babAkhir}` : (babAkhir || babAwal);
+        const halAwal = first.halaman || '', halAkhir = last.halaman || '';
+        const halSpan = halAwal && halAkhir && halAwal !== halAkhir
+          ? `${String(halAwal).split(/[–-]/)[0].trim()}–${String(halAkhir).split(/[–-]/).pop().trim()}`
+          : (halAkhir || halAwal);
+        const defaultCapaian = [babSpan, journals.length ? `${journals.length}x kajian${halSpan ? ' · Hal ' + halSpan : ''}` : '']
+          .filter(Boolean).join(' · ') || 'Belum ada jurnal materi';
+        if (!sampleJournalBab && babSpan) sampleJournalBab = defaultCapaian;
+
+        const saved = Store.raportFor(s.id, ta, sem);
+        const savedEntry = saved && saved.nilaiKajian ? saved.nilaiKajian[mapelId] : null;
+        const capaian = (savedEntry && typeof savedEntry === 'object' && savedEntry.capaian) ? savedEntry.capaian : defaultCapaian;
+        const capaianArab = (savedEntry && typeof savedEntry === 'object' && savedEntry.capaianArab) ? savedEntry.capaianArab : '';
+        const rawNilai = (savedEntry && typeof savedEntry === 'object') ? savedEntry.nilai : savedEntry;
+        const nilai = (rawNilai !== null && rawNilai !== undefined && rawNilai !== '' && Number(rawNilai) > 0) ? Math.round(Number(rawNilai)) : '';
+        const kitab = (savedEntry && typeof savedEntry === 'object' && savedEntry.kitab) || last.judulKitab || (mapelObj && mapelObj.kitabNama) || '';
+        return { s, defaultCapaian, capaian, capaianArab, nilai, kitab };
+      });
+
+      if (bulkCapEl && !bulkCapEl.value && sampleJournalBab) bulkCapEl.value = sampleJournalBab;
+
+      if (!currentRows.length) {
+        wrapEl.innerHTML = '<div class="empty">Tidak ada santri aktif pada kelas yang dipilih.</div>';
+        return;
+      }
+
+      wrapEl.innerHTML = `
+        <div class="table-wrap" style="max-height:48vh;overflow:auto">
+          <table class="clay-table">
+            <thead><tr><th class="center">No</th><th>Santri</th><th>Kelas</th><th>Bab / Materi Dicapai</th><th style="width:110px">Nilai (0–100)</th></tr></thead>
+            <tbody>
+              ${currentRows.map((r, idx) => `<tr>
+                <td class="center">${idx + 1}</td>
+                <td><b>${UI.esc(r.s.nama)}</b><div class="muted" style="font-size:11px">${UI.esc(Store.halaqahSummaryForSantri(r.s) || '-')}</div></td>
+                <td style="white-space:nowrap">${UI.esc(Store.educationLabel(r.s))}</td>
+                <td>
+                  <input class="clay-input" data-tn-cap="${idx}" value="${UI.esc(r.capaian)}" placeholder="Bab / Materi" style="margin-bottom:4px;font-size:12.5px">
+                  <input class="clay-input" dir="rtl" data-tn-cap-ar="${idx}" value="${UI.esc(r.capaianArab)}" placeholder="الموضوع بالعربية (اختياري)" style="font-size:12px">
+                </td>
+                <td><input class="clay-input" type="number" min="0" max="100" data-tn-nilai="${idx}" value="${r.nilai}" placeholder="85" style="text-align:center;font-weight:700"></td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    };
+
+    if (ustEl) ustEl.onchange = () => { if (bulkCapEl) bulkCapEl.value = ''; syncControlsAndRender(true); };
+    mapelEl.onchange = () => { if (bulkCapEl) bulkCapEl.value = ''; syncControlsAndRender(false); };
+    kelasEl.onchange = () => syncControlsAndRender(false);
+    taEl.onchange = () => syncControlsAndRender(false);
+    semEl.onchange = () => syncControlsAndRender(false);
+    el.querySelector('#tn-btn-apply-cap').onclick = () => {
+      const capVal = bulkCapEl.value.trim();
+      const capArVal = bulkCapArEl.value.trim();
+      if (!capVal && !capArVal) { UI.toast('Isi materi terlebih dahulu untuk diterapkan', 'error'); return; }
+      el.querySelectorAll('[data-tn-cap]').forEach(inp => { if (capVal) inp.value = capVal; });
+      el.querySelectorAll('[data-tn-cap-ar]').forEach(inp => { if (capArVal) inp.value = capArVal; });
+      UI.toast('Materi diterapkan ke seluruh santri di daftar ✓', 'success');
+    };
+
+    syncControlsAndRender(true);
   }
 
   function talimForm(sourceJournal = null, initialKelasKeys = []) {
@@ -2763,5 +3034,5 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
     };
   }
 
-  return { nav, dashboard, absensi, talim, pembelajaran, riwayat, rekapSetoran, laporan, laporanMurojaah, raport, notif, sesiSaatIni, formatPesanSetoranWA, bayarSetoran, umumInput, murojaahForm };
+  return { nav, dashboard, absensi, talim, talimNilaiModal, pembelajaran, riwayat, rekapSetoran, laporan, laporanMurojaah, raport, notif, sesiSaatIni, formatPesanSetoranWA, bayarSetoran, umumInput, murojaahForm };
 })();

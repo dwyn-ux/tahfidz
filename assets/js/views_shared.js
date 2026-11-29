@@ -2624,13 +2624,26 @@ function exportLaporanExcel(filters) {
       const s = info.s;
       const cur = info.saved;
       const sikapOpts = ['Sangat Baik', 'Baik', 'Cukup', 'Perlu Bimbingan'];
-      const kajianEditorHtml = (Store.hasFeature('talim') && info.kajianItems.length) ? `
+      const session = Store.getSession();
+      const isUstadzUser = !!(session && session.role === 'ustadz');
+      const myUstadzId = session?.refId || '';
+      const kajianMeta = info.kajianItems.map((k, idx) => {
+        const teachers = Store.talimTeachersForSantriMapel ? Store.talimTeachersForSantriMapel(s, k.key) : [];
+        const canEditItem = !isUstadzUser || !teachers.length || teachers.some(u => u.id === myUstadzId);
+        const pengampuNames = teachers.map(u => u.nama).join(', ');
+        return { k, idx, canEditItem, pengampuNames };
+      });
+      const kajianEditorHtml = (Store.hasFeature('talim') && kajianMeta.length) ? `
         <div style="border-top:1px solid var(--border);margin:12px 0;padding-top:10px">
-          <div style="font-weight:700;font-size:13px;margin-bottom:8px">Nilai &amp; Capaian Kajian Per Mapel</div>
-          ${info.kajianItems.map((k, idx) => `
+          <div style="font-weight:700;font-size:13px;margin-bottom:4px">Nilai &amp; Capaian Kajian Per Mapel</div>
+          <div class="muted" style="font-size:11.5px;margin-bottom:8px">${isUstadzUser ? 'Anda hanya dapat mengedit mapel kajian yang Anda ampu. Mapel guru lain diisi melalui menu Kajian → Input Nilai oleh pengampunya.' : 'Nilai mapel kajian juga bisa diisi langsung per kelas oleh guru pengampu di menu Kajian → Input Nilai.'}</div>
+          ${kajianMeta.map(({ k, idx, canEditItem, pengampuNames }) => `
             <div class="clay-card pad-sm" style="background:var(--bg);margin-bottom:8px">
-              <div style="font-weight:600;font-size:13px;margin-bottom:6px">${UI.esc(k.mapel)}${k.kitab ? ` <span class="muted">(${UI.esc(k.kitab)})</span>` : ''}</div>
-              <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+              <div class="row center" style="justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+                <div style="font-weight:600;font-size:13px">${UI.esc(k.mapel)}${k.kitab ? ` <span class="muted">(${UI.esc(k.kitab)})</span>` : ''}</div>
+                ${pengampuNames ? `<span class="badge ${canEditItem ? 'green' : 'gray'} sm">Pengampu: ${UI.esc(pengampuNames)}</span>` : ''}
+              </div>
+              ${canEditItem ? `<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
                 <div style="flex:3;min-width:180px">
                   <label class="field-label" style="font-size:11.5px">Bab / Materi Dicapai</label>
                   <input class="clay-input" data-kajian-capaian="${idx}" value="${UI.esc(k.capaian)}" placeholder="Contoh: Bab 1 s.d. Bab 6">
@@ -2643,7 +2656,9 @@ function exportLaporanExcel(filters) {
                   <label class="field-label" style="font-size:11.5px">Nilai (0–100)</label>
                   <input class="clay-input" type="number" min="0" max="100" data-kajian-nilai="${idx}" value="${k.nilai || ''}" placeholder="85">
                 </div>
-              </div>
+              </div>` : `<div class="muted" style="font-size:12px">
+                <div><b>Materi:</b> ${UI.esc(k.capaian)}${k.nilai ? ` · <b>Nilai: ${k.nilai}</b>` : ' · <i>Belum dinilai pengampu</i>'}</div>
+              </div>`}
             </div>`).join('')}
         </div>` : '';
       let _rpTtdUstadz = UI.safeUrl((cur && cur.ttdUstadz) || '') || '';
@@ -2681,7 +2696,8 @@ function exportLaporanExcel(filters) {
             const session = Store.getSession();
             const existing = Store.raportFor(s.id, state.tahunAjaran, state.semester);
             const nilaiKajian = Object.assign({}, (existing && existing.nilaiKajian) || {});
-            info.kajianItems.forEach((k, idx) => {
+            kajianMeta.forEach(({ k, idx, canEditItem }) => {
+              if (!canEditItem) return;
               const capInp = m.querySelector(`[data-kajian-capaian="${idx}"]`);
               const capArInp = m.querySelector(`[data-kajian-capaian-arab="${idx}"]`);
               const valInp = m.querySelector(`[data-kajian-nilai="${idx}"]`);
