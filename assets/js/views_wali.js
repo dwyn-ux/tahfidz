@@ -5,12 +5,15 @@ const Wali = (() => {
 
   function nav(active) {
     const items = [
+      { group: 'Utama' },
       { view: 'wali_dashboard', label: 'Dashboard', icon: Shared.icon('dashboard'), active: active === 'wali_dashboard' },
       { view: 'wali_perkembangan', label: 'Perkembangan', icon: Shared.icon('laporan'), active: active === 'wali_perkembangan' },
+      { group: 'Akademik & Pembayaran' },
       { view: 'wali_raport', feature: 'raport', label: 'Raport', icon: Shared.icon('award'), active: active === 'wali_raport' },
       { view: 'wali_absensi', feature: 'presensi', label: 'Absensi', icon: Shared.icon('calendar'), active: active === 'wali_absensi' },
       { view: 'wali_spp', feature: 'spp', label: 'SPP', icon: Shared.icon('award'), active: active === 'wali_spp' },
       { view: 'wali_catatan', label: 'Catatan', icon: Shared.icon('chat'), active: active === 'wali_catatan' },
+      { group: 'Akun & Al-Qur\'an' },
       { view: 'wali_profil', label: 'Profil', icon: Shared.icon('user'), active: active === 'wali_profil' },
       { view: 'quran', feature: 'quran', label: 'Al-Qur\'an', icon: Shared.icon('quran'), active: active === 'quran' }
     ];

@@ -1708,7 +1708,7 @@ const Admin = (() => {
       const waliUser = db.users.find(u => u.role === 'wali' && u.refId === s.waliId);
       const username = waliUser ? waliUser.username : '-';
       return `<tr>
-        <td><b>${UI.esc(s.nama)}</b>${dupBadge}<div class="muted">${UI.esc(s.nis)}${s.namaWali ? ' · Wali: ' + UI.esc(s.namaWali) : ''}</div></td>
+        <td><b>${UI.esc(s.nama)}</b>${s.namaArab ? ` <span class="muted" dir="rtl" style="font-family:'Amiri',serif;font-weight:400">(${UI.esc(s.namaArab)})</span>` : ''}${dupBadge}<div class="muted">${UI.esc(s.nis)}${s.namaWali ? ' · Wali: ' + UI.esc(s.namaWali) : ''}</div></td>
         <td>${UI.esc(s.jk)}</td>
         <td>${UI.esc(Store.tingkatForSantri(s) || '-')}</td>
         <td>${UI.esc(Store.kelasForSantri(s) || '-')}</td>
@@ -1799,6 +1799,7 @@ const Admin = (() => {
           const term = searchInput.value.toLowerCase().trim();
           const rows = term ? db.santri.filter(s =>
             s.nama.toLowerCase().includes(term) ||
+            (s.namaArab && s.namaArab.toLowerCase().includes(term)) ||
             (s.nis && s.nis.toString().includes(term)) ||
             Store.tingkatForSantri(s).toLowerCase().includes(term) ||
             Store.kelasForSantri(s).toLowerCase().includes(term) ||
@@ -1810,7 +1811,7 @@ const Admin = (() => {
             const waliUser = db.users.find(u => u.role === 'wali' && u.refId === s.waliId);
             const username = waliUser ? waliUser.username : '-';
             return `<tr>
-              <td><b>${UI.esc(s.nama)}</b><div class="muted">${UI.esc(s.nis)}</div></td>
+              <td><b>${UI.esc(s.nama)}</b>${s.namaArab ? ` <span class="muted" dir="rtl" style="font-family:'Amiri',serif;font-weight:400">(${UI.esc(s.namaArab)})</span>` : ''}<div class="muted">${UI.esc(s.nis)}${s.namaWali ? ' · Wali: ' + UI.esc(s.namaWali) : ''}</div></td>
               <td>${UI.esc(s.jk)}</td>
               <td>${UI.esc(Store.tingkatForSantri(s) || '-')}</td>
               <td>${UI.esc(Store.kelasForSantri(s) || '-')}</td>
@@ -3962,20 +3963,53 @@ const Admin = (() => {
         <div class="row">
           <div style="flex:1">${UI.field('Tahun Ajaran', `<input class="clay-input" id="s-thn" value="${UI.esc(s.tahunAjaran)}">`)}</div>
           <div style="flex:1">${UI.field('Semester', `<select class="clay-select" id="s-sem"><option ${s.semester === 'Ganjil' ? 'selected' : ''}>Ganjil</option><option ${s.semester === 'Genap' ? 'selected' : ''}>Genap</option></select>`)}</div>
+          <div style="flex:1">${UI.field('Jam Belajar', `<input class="clay-input" id="s-jam" value="${UI.esc(s.jamBelajar)}">`)}</div>
         </div>
         <div class="row">
-          <div style="flex:1">${UI.field('Kota / Tempat TTD Raport', `<input class="clay-input" id="s-kota" value="${UI.esc(s.kota || '')}" placeholder="Contoh: Yogyakarta">`)}</div>
-          <div style="flex:1">${UI.field('Jabatan Pimpinan (TTD)', `<input class="clay-input" id="s-jabatan-pimpinan" value="${UI.esc(s.jabatanPimpinan || 'Mudir / Kepala Lembaga')}">`)}</div>
+          <div style="flex:2">${UI.field('Standar Penilaian', `<input class="clay-input" id="s-standar" value="${UI.esc(s.standarPenilaian)}">`)}</div>
+          <div style="flex:1">${UI.field('Password Default Wali', `<input class="clay-input" id="s-pass" value="${UI.esc(s.defaultPasswordFormat)}">`)}</div>
         </div>
+        <div class="row" style="gap:16px;flex-wrap:wrap;margin-top:6px">
+          <label style="display:flex;align-items:center;gap:8px">
+            <button class="clay-toggle ${s.setoranMulti ? 'on' : ''}" id="s-setoran-multi" type="button"></button>
+            <span id="s-setoran-label" style="font-size:13px">Setoran Ziyadah: ${s.setoranMulti ? 'Berkali-kali per hari' : 'Sekali sehari'}</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px">
+            <button class="clay-toggle ${s.laporanSertakanKehadiran !== false ? 'on' : ''}" id="s-laporan-kehadiran" type="button"></button>
+            <span id="s-laporan-kehadiran-label" style="font-size:13px">${s.laporanSertakanKehadiran !== false ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran'}</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="clay-card mb">
+        <div class="section-title">Pengaturan Raport &amp; PDF</div>
         <div class="row">
-          <div style="flex:1">${UI.field('Nama Pimpinan / Mudir (TTD Raport)', `<input class="clay-input" id="s-nama-pimpinan" value="${UI.esc(s.namaPimpinan || '')}" placeholder="Nama pimpinan untuk tanda tangan raport & laporan PDF">`)}</div>
           <div style="flex:1">${UI.field('Model Raport Default', `<select class="clay-select" id="s-raport-model">
             <option value="model1" ${(s.raportModel || 'model1') === 'model1' ? 'selected' : ''}>Model 1 — Bahasa Indonesia</option>
             <option value="model2" ${s.raportModel === 'model2' ? 'selected' : ''}>Model 2 — Bahasa Indonesia &amp; Arab</option>
             <option value="model3" ${s.raportModel === 'model3' ? 'selected' : ''}>Model 3 — Full Bahasa Arab</option>
           </select>`)}</div>
+          <div style="flex:1">${UI.field('Ukuran Kertas Raport', `<select class="clay-select" id="s-raport-paper">
+            <option value="A4" ${(String(s.raportPaper || 'A4').toUpperCase() !== 'F4') ? 'selected' : ''}>A4 (210 × 297 mm)</option>
+            <option value="F4" ${(String(s.raportPaper || '').toUpperCase() === 'F4') ? 'selected' : ''}>F4 / Folio (215 × 330 mm)</option>
+          </select>`)}</div>
         </div>
-        <details style="margin:10px 0 6px;border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--bg)">
+        ${UI.field('Margin Kertas PDF (mm)', (() => {
+          const mg = (s.raportMargin && typeof s.raportMargin === 'object') ? s.raportMargin : {};
+          const mv = k => { const n = Number(mg[k]); return Number.isFinite(n) ? Math.max(2, Math.min(35, Math.round(n))) : 10; };
+          return `<div class="row" style="gap:10px;flex-wrap:wrap">
+            <label style="flex:1;min-width:90px;font-size:12px;color:var(--text-soft)">Atas<input class="clay-input" type="number" min="2" max="35" id="s-rp-margin-top" value="${mv('top')}"></label>
+            <label style="flex:1;min-width:90px;font-size:12px;color:var(--text-soft)">Kanan<input class="clay-input" type="number" min="2" max="35" id="s-rp-margin-right" value="${mv('right')}"></label>
+            <label style="flex:1;min-width:90px;font-size:12px;color:var(--text-soft)">Bawah<input class="clay-input" type="number" min="2" max="35" id="s-rp-margin-bottom" value="${mv('bottom')}"></label>
+            <label style="flex:1;min-width:90px;font-size:12px;color:var(--text-soft)">Kiri<input class="clay-input" type="number" min="2" max="35" id="s-rp-margin-left" value="${mv('left')}"></label>
+          </div>`;
+        })())}
+        <div class="row">
+          <div style="flex:1">${UI.field('Kota / Tempat TTD Raport', `<input class="clay-input" id="s-kota" value="${UI.esc(s.kota || '')}" placeholder="Contoh: Yogyakarta">`)}</div>
+          <div style="flex:1">${UI.field('Jabatan Pimpinan (TTD)', `<input class="clay-input" id="s-jabatan-pimpinan" value="${UI.esc(s.jabatanPimpinan || 'Mudir / Kepala Lembaga')}">`)}</div>
+          <div style="flex:1">${UI.field('Nama Pimpinan / Mudir', `<input class="clay-input" id="s-nama-pimpinan" value="${UI.esc(s.namaPimpinan || '')}" placeholder="Nama pimpinan untuk TTD raport & laporan">`)}</div>
+        </div>
+        <details style="margin:8px 0 10px;border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--bg)">
           <summary style="cursor:pointer;font-weight:600;font-size:13px">Data Lembaga Versi Arab (Opsional — untuk Raport Model 2 &amp; 3)</summary>
           <div style="margin-top:10px">
             <div class="row">
@@ -3989,7 +4023,7 @@ const Admin = (() => {
             </div>
           </div>
         </details>
-        <div class="row" style="gap:14px;flex-wrap:wrap;margin:8px 0 4px">
+        <div class="row" style="gap:14px;flex-wrap:wrap;margin:8px 0 8px">
           <div style="flex:1;min-width:220px">
             <label class="field-label">TTD Kepala / Mudir (Raport)</label>
             <div class="row center" style="gap:8px">
@@ -4015,30 +4049,10 @@ const Admin = (() => {
             </div>
           </div>
         </div>
-        ${UI.field('Standar Penilaian', `<input class="clay-input" id="s-standar" value="${UI.esc(s.standarPenilaian)}">`)}
-        ${UI.field('Jam Belajar', `<input class="clay-input" id="s-jam" value="${UI.esc(s.jamBelajar)}">`)}
-        ${UI.field('Format Password Default Wali', `<input class="clay-input" id="s-pass" value="${UI.esc(s.defaultPasswordFormat)}">`)}
-        <div class="row">
-          <label class="field-label" style="flex:1">Setoran Ziyadah</label>
-          <label style="flex:1;display:flex;align-items:center;gap:8px;margin-top:12px">
-            <button class="clay-toggle ${s.setoranMulti ? 'on' : ''}" id="s-setoran-multi"></button>
-            <span id="s-setoran-label" style="font-size:13px">${s.setoranMulti ? 'Berkali-kali per hari' : 'Sekali sehari'}</span>
-          </label>
-        </div>
-        <div class="row">
-          <label class="field-label" style="flex:1">Kehadiran di Laporan</label>
-          <label style="flex:1;display:flex;align-items:center;gap:8px;margin-top:12px">
-            <button class="clay-toggle ${s.laporanSertakanKehadiran !== false ? 'on' : ''}" id="s-laporan-kehadiran" type="button"></button>
-            <span id="s-laporan-kehadiran-label" style="font-size:13px">${s.laporanSertakanKehadiran !== false ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran'}</span>
-          </label>
-        </div>
-        <div class="row">
-          <label class="field-label" style="flex:1">Kehadiran di Raport</label>
-          <label style="flex:1;display:flex;align-items:center;gap:8px;margin-top:12px">
-            <button class="clay-toggle ${s.raportSertakanKehadiran !== false ? 'on' : ''}" id="s-raport-kehadiran" type="button"></button>
-            <span id="s-raport-kehadiran-label" style="font-size:13px">${s.raportSertakanKehadiran !== false ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran'}</span>
-          </label>
-        </div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:6px">
+          <button class="clay-toggle ${s.raportSertakanKehadiran !== false ? 'on' : ''}" id="s-raport-kehadiran" type="button"></button>
+          <span id="s-raport-kehadiran-label" style="font-size:13px">${s.raportSertakanKehadiran !== false ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran'}</span>
+        </label>
       </div>
       <div class="clay-card mb" style="margin-top:16px">
         <div class="row center" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
@@ -4723,6 +4737,17 @@ const Admin = (() => {
       db.settings.namaPimpinanArab = (document.getElementById('s-nama-pimpinan-arab')?.value || '').trim();
       const rpModelEl = document.getElementById('s-raport-model');
       if (rpModelEl) db.settings.raportModel = ['model1', 'model2', 'model3'].includes(rpModelEl.value) ? rpModelEl.value : 'model1';
+      const rpPaperEl = document.getElementById('s-raport-paper');
+      if (rpPaperEl) db.settings.raportPaper = String(rpPaperEl.value || '').toUpperCase() === 'F4' ? 'F4' : 'A4';
+      const readMm = (id) => { const n = Number(document.getElementById(id)?.value); return Number.isFinite(n) ? Math.max(2, Math.min(35, Math.round(n))) : 10; };
+      if (document.getElementById('s-rp-margin-top')) {
+        db.settings.raportMargin = {
+          top: readMm('s-rp-margin-top'),
+          right: readMm('s-rp-margin-right'),
+          bottom: readMm('s-rp-margin-bottom'),
+          left: readMm('s-rp-margin-left')
+        };
+      }
       db.settings.tahunAjaran = document.getElementById('s-thn').value.trim();
       db.settings.semester = document.getElementById('s-sem').value;
       db.settings.standarPenilaian = document.getElementById('s-standar').value.trim();

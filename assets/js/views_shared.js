@@ -1477,10 +1477,25 @@ function exportLaporanExcel(filters) {
     { v: 'model2', l: 'Model 2 — Indonesia & Arab' },
     { v: 'model3', l: 'Model 3 — Full Bahasa Arab' }
   ];
+  const RAPORT_PAPER_OPTIONS = [
+    { v: 'A4', l: 'A4 (210 × 297 mm)', widthMm: 210, heightMm: 297, pageCss: 'A4 portrait', canvasH: 1754 },
+    { v: 'F4', l: 'F4 / Folio (215 × 330 mm)', widthMm: 215, heightMm: 330, pageCss: '215mm 330mm', canvasH: 1903 }
+  ];
   const ARABIC_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 
   function normalizeRaportModel(model) {
     return ['model1', 'model2', 'model3'].includes(model) ? model : 'model1';
+  }
+  function normalizeRaportPaper(paper) {
+    return String(paper || '').toUpperCase() === 'F4' ? 'F4' : 'A4';
+  }
+  function raportPaperSpec(paper) {
+    return normalizeRaportPaper(paper) === 'F4' ? RAPORT_PAPER_OPTIONS[1] : RAPORT_PAPER_OPTIONS[0];
+  }
+  function normalizeRaportMargin(margin) {
+    const clamp = v => { const n = Number(v); return Number.isFinite(n) ? Math.max(2, Math.min(35, Math.round(n))) : 10; };
+    const m = (margin && typeof margin === 'object') ? margin : {};
+    return { top: clamp(m.top), right: clamp(m.right), bottom: clamp(m.bottom), left: clamp(m.left) };
   }
 
   function toArabicDigits(value) {
@@ -2072,8 +2087,10 @@ function exportLaporanExcel(filters) {
             <div>
               <div class="rp-inst">${UI.esc(d.instName)}</div>
               <div class="rp-addr">${UI.esc(d.instAddr)}</div>
-              <div class="rp-title">${UI.esc(d.titleId)}</div>
             </div>
+          </div>
+          <div class="rp-doc-title">
+            <div class="rp-title">${UI.esc(d.titleId)}</div>
           </div>
           <table class="rp-meta">
             ${d.metaPairs.map(mp => `<tr>
@@ -2169,9 +2186,11 @@ function exportLaporanExcel(filters) {
               ${d.instNameAr ? `<div class="rp-ar-sub" dir="rtl" style="font-weight:700;text-align:left">${UI.esc(d.instNameAr)}</div>` : ''}
               <div class="rp-addr">${UI.esc(d.instAddr)}</div>
               ${d.instAddrAr ? `<div class="rp-ar-sub" dir="rtl" style="text-align:left;font-size:11.5px">${UI.esc(d.instAddrAr)}</div>` : ''}
-              <div class="rp-title">${UI.esc(d.titleId)}</div>
-              <div class="rp-title-ar" dir="rtl">${UI.esc(d.titleAr)}</div>
             </div>
+          </div>
+          <div class="rp-doc-title">
+            <div class="rp-title-ar" dir="rtl">${UI.esc(d.titleAr)}</div>
+            <div class="rp-title">(${UI.esc(d.titleId)})</div>
           </div>
           <table class="rp-meta">
             ${d.metaPairs.map(mp => `<tr>
@@ -2258,8 +2277,10 @@ function exportLaporanExcel(filters) {
           <div style="flex:1">
             <div class="rp-inst">${UI.esc(d.instName)}</div>
             <div class="rp-addr">${UI.esc(d.instAddr)}</div>
-            <div class="rp-title">${UI.esc(d.titleAr)}</div>
           </div>
+        </div>
+        <div class="rp-doc-title">
+          <div class="rp-title">${UI.esc(d.titleAr)}</div>
         </div>
         <table class="rp-meta">
           ${d.metaPairs.map(mp => `<tr>
@@ -2322,19 +2343,23 @@ function exportLaporanExcel(filters) {
       </section>`;
   }
 
-  function printRaportSheets(sheetsHtml, docTitle) {
-    if (!sheetsHtml) {
-      UI.toast('Tidak ada data raport untuk dicetak', 'error');
-      return;
-    }
-    const w = window.open('', '_blank');
-    if (!w) {
-      UI.toast('Izinkan pop-up untuk mencetak Raport PDF', 'error');
-      return;
-    }
-    w.onafterprint = () => w.close();
-    w.document.open();
-    w.document.write(`<!doctype html>
+  function buildRaportDocumentHtml(sheetsHtml, docTitle, paper, margin, isPreview) {
+    const spec = raportPaperSpec(paper);
+    const mg = normalizeRaportMargin(margin);
+    const padCss = `${mg.top}mm ${mg.right}mm ${mg.bottom}mm ${mg.left}mm`;
+    const bodyHtml = isPreview ? `<div class="rp-pdf-pages">${sheetsHtml}</div>` : sheetsHtml;
+    const previewCss = isPreview ? `
+      @media screen {
+        html, body { background: #525659; min-height: 100%; }
+        .rp-pdf-pages { padding: 14px 0 22px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+        .raport-sheet { width: ${spec.widthMm}mm; min-height: ${spec.heightMm}mm; padding: ${padCss}; background: #fff; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.42); margin: 0 auto; page-break-after: auto; break-after: auto; }
+      }
+      @media print {
+        html, body { background: #fff; }
+        .rp-pdf-pages { padding: 0; display: block; }
+        .raport-sheet { width: auto; min-height: auto; padding: 0; box-shadow: none; }
+      }` : '';
+    return `<!doctype html>
       <html lang="id">
       <head>
         <meta charset="utf-8">
@@ -2343,19 +2368,20 @@ function exportLaporanExcel(filters) {
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap" rel="stylesheet" />
         <style>
-          @page { size: A4 portrait; margin: 10mm; }
+          @page { size: ${spec.pageCss}; margin: ${padCss}; }
           * { box-sizing: border-box; }
           body { margin: 0; background: #fff; color: #000; font: 9.5pt Arial, sans-serif; line-height: 1.32; }
           .raport-sheet { page-break-after: always; break-after: page; color: #000; }
           .raport-sheet:last-child { page-break-after: auto; break-after: auto; }
           .raport-sheet.rp-rtl { direction: rtl; text-align: right; font-family: 'Amiri', 'Traditional Arabic', Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; }
-          .rp-header { display: flex; align-items: center; gap: 10px; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 9px; }
+          .rp-header { display: flex; align-items: center; gap: 10px; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 10px; }
           .rp-logo { width: 46px; height: 46px; object-fit: contain; }
           .rp-inst { font-size: 12.5pt; font-weight: 700; text-transform: uppercase; color: #000; }
           .rp-addr { font-size: 8pt; color: #000; }
-          .rp-title { font-size: 10.5pt; font-weight: 700; margin-top: 2px; letter-spacing: 0.3px; color: #000; }
-          .rp-rtl .rp-title { font-size: 13pt; letter-spacing: 0; }
-          .rp-title-ar { font-family: 'Amiri', 'Traditional Arabic', serif; font-size: 11.5pt; font-weight: 700; margin-top: 2px; color: #000; text-align: left; }
+          .rp-doc-title { text-align: center; margin: 2px 0 11px; }
+          .rp-title { font-size: 11pt; font-weight: 700; letter-spacing: 0.35px; color: #000; margin: 0; }
+          .rp-rtl .rp-title { font-size: 13.5pt; letter-spacing: 0; }
+          .rp-title-ar { font-family: 'Amiri', 'Traditional Arabic', serif; font-size: 12.5pt; font-weight: 700; margin: 0 0 2px; color: #000; text-align: center; }
           .rp-meta { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 9pt; color: #000; }
           .rp-rtl .rp-meta { font-size: 10pt; }
           .rp-meta td { padding: 2px 4px; vertical-align: top; color: #000; }
@@ -2387,11 +2413,27 @@ function exportLaporanExcel(filters) {
           .rp-cap-img { position: absolute; left: 50%; top: 50%; transform: translate(-72%, -52%) rotate(-6deg); max-height: 62px; max-width: 90px; object-fit: contain; opacity: 0.85; z-index: 1; pointer-events: none; }
           .rp-rtl .rp-cap-img { transform: translate(-28%, -52%) rotate(6deg); }
           .rp-sign-name { font-weight: 700; text-decoration: underline; color: #000; }
+          ${previewCss}
           @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
         </style>
       </head>
-      <body>${sheetsHtml}</body>
-      </html>`);
+      <body>${bodyHtml}</body>
+      </html>`;
+  }
+
+  function printRaportSheets(sheetsHtml, docTitle, paper, margin) {
+    if (!sheetsHtml) {
+      UI.toast('Tidak ada data raport untuk dicetak', 'error');
+      return;
+    }
+    const w = window.open('', '_blank');
+    if (!w) {
+      UI.toast('Izinkan pop-up untuk mencetak Raport PDF', 'error');
+      return;
+    }
+    w.onafterprint = () => w.close();
+    w.document.open();
+    w.document.write(buildRaportDocumentHtml(sheetsHtml, docTitle, paper, margin, false));
     w.document.close();
     const imgs = [...w.document.images];
     const imgsReady = Promise.all(imgs.map(img => img.complete ? Promise.resolve() : new Promise(res => {
@@ -2430,6 +2472,8 @@ function exportLaporanExcel(filters) {
       dari: initRange.dari,
       sampai: initRange.sampai,
       model: normalizeRaportModel(cfg.raportModel),
+      paper: normalizeRaportPaper(cfg.raportPaper),
+      margin: normalizeRaportMargin(cfg.raportMargin),
       ustadzId: opt.isUstadzScope ? '' : (opt.ustadzId || ''),
       halaqahId: opt.halaqahId || '',
       cari: '',
@@ -2438,15 +2482,28 @@ function exportLaporanExcel(filters) {
 
     const previewStyle = `
       <style>
+        .rp-filter-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(155px, 1fr)); gap:10px; }
+        .rp-format-strip { display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; align-items:end; background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin-top:10px; }
+        .rp-margin-grid { display:grid; grid-template-columns:repeat(4, minmax(50px, 1fr)); gap:6px; }
+        .rp-margin-item { display:flex; flex-direction:column; gap:2px; font-size:11px; color:var(--text-soft); font-weight:600; }
+        .rp-margin-item input { padding:6px 6px; font-size:12.5px; text-align:center; min-height:36px; }
+        .rp-action-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
+        .rp-pdf-shell { border:1px solid #334155; border-radius:12px; overflow:hidden; background:#525659; }
+        .rp-pdf-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:8px 12px; background:#323639; color:#f8fafc; font-size:12px; border-bottom:1px solid #1e293b; }
+        .rp-pdf-badge { display:inline-block; background:#dc2626; color:#fff; font-weight:700; font-size:10.5px; padding:2px 6px; border-radius:4px; letter-spacing:0.4px; }
+        .rp-pdf-bar select, .rp-pdf-bar input { background:#1f2937; color:#f8fafc; border:1px solid #4b5563; border-radius:6px; padding:4px 7px; font-size:12px; }
+        .rp-pdf-bar input { width:46px; text-align:center; padding:4px 4px; }
+        .rp-pdf-frame { width:100%; height:62vh; min-height:460px; max-height:760px; border:0; display:block; background:#525659; }
         .rp-preview-card .raport-sheet { background:#fff; color:#000; padding:4px; }
         .rp-preview-card .raport-sheet.rp-rtl { direction:rtl; text-align:right; font-family:'Amiri','Traditional Arabic',Arial,sans-serif; font-size:14.5px; line-height:1.5; }
         .rp-preview-card .rp-header { display:flex; align-items:center; gap:12px; border-bottom:2px solid #000; padding-bottom:10px; margin-bottom:12px; color:#000; }
         .rp-preview-card .rp-logo { width:48px; height:48px; object-fit:contain; border-radius:6px; }
         .rp-preview-card .rp-inst { font-size:15px; font-weight:700; text-transform:uppercase; color:#000; }
         .rp-preview-card .rp-addr { font-size:12px; color:#000; }
-        .rp-preview-card .rp-title { font-size:13.5px; font-weight:700; margin-top:2px; color:#000; }
-        .rp-preview-card .rp-rtl .rp-title { font-size:17px; }
-        .rp-preview-card .rp-title-ar { font-family:'Amiri','Traditional Arabic',serif; font-size:15.5px; font-weight:700; margin-top:2px; color:#000; text-align:left; }
+        .rp-preview-card .rp-doc-title { text-align:center; margin:2px 0 12px; }
+        .rp-preview-card .rp-title { font-size:14.5px; font-weight:700; margin:0; color:#000; }
+        .rp-preview-card .rp-rtl .rp-title { font-size:17.5px; }
+        .rp-preview-card .rp-title-ar { font-family:'Amiri','Traditional Arabic',serif; font-size:16.5px; font-weight:700; margin:0 0 2px; color:#000; text-align:center; }
         .rp-preview-card .rp-meta { width:100%; border-collapse:collapse; font-size:13px; margin-bottom:12px; color:#000; }
         .rp-preview-card .rp-rtl .rp-meta { font-size:14.5px; }
         .rp-preview-card .rp-meta td { padding:3px 6px; vertical-align:top; color:#000; }
@@ -2496,23 +2553,37 @@ function exportLaporanExcel(filters) {
     container.innerHTML = `
       ${previewStyle}
       <div class="clay-card mb">
-        <div class="section-title">Periode Raport Santri</div>
-        <div class="row" style="gap:10px;flex-wrap:wrap">
-          <div style="flex:1;min-width:140px">${UI.field('Tahun Ajaran', `<select class="clay-select" id="rp-ta">${UI.optionsFromList(tahunOpts.map(v => ({ v, l: v })), 'v', 'l', state.tahunAjaran)}</select>`)}</div>
-          <div style="flex:1;min-width:120px">${UI.field('Semester', `<select class="clay-select" id="rp-sem">${UI.optionsFromList(semOpts.map(v => ({ v, l: v })), 'v', 'l', state.semester)}</select>`)}</div>
-          <div style="flex:1;min-width:140px">${UI.field('Dari Tanggal', `<input type="date" class="clay-input" id="rp-dari" value="${state.dari}">`)}</div>
-          <div style="flex:1;min-width:140px">${UI.field('Sampai Tanggal', `<input type="date" class="clay-input" id="rp-sampai" value="${state.sampai}">`)}</div>
-          <div style="flex:1;min-width:190px">${UI.field('Model Raport', `<select class="clay-select" id="rp-model">${UI.optionsFromList(RAPORT_MODEL_OPTIONS, 'v', 'l', state.model)}</select>`)}</div>
-          ${(!isWali && !opt.isUstadzScope) ? `<div style="flex:1;min-width:150px">${UI.field('Ustadz Pengampu', `<select class="clay-select" id="rp-ust"><option value="">Semua Ustadz</option>${UI.optionsFromList(ustadzOpts, 'id', 'nama', state.ustadzId)}</select>`)}</div>` : ''}
-          ${!isWali ? `<div style="flex:1;min-width:150px">${UI.field('Halaqah', `<select class="clay-select" id="rp-hal"><option value="">${opt.isUstadzScope ? 'Semua Halaqah Saya' : 'Semua Halaqah'}</option>${UI.optionsFromList(visibleHalaqahOpts(), 'id', 'nama', state.halaqahId)}</select>`)}</div>` : ''}
+        <div class="row center" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <div class="section-title" style="margin:0">Periode &amp; Format Raport Santri</div>
+          ${isAdmin ? `<label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none">
+            <input type="checkbox" id="rp-sertakan-kehadiran" ${state.includeAttendance ? 'checked' : ''}>
+            <span>Sertakan Kehadiran</span>
+          </label>` : ''}
         </div>
-        ${!isWali ? `<div class="row center" style="justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px">
+        <div class="rp-filter-grid">
+          <div>${UI.field('Tahun Ajaran', `<select class="clay-select" id="rp-ta">${UI.optionsFromList(tahunOpts.map(v => ({ v, l: v })), 'v', 'l', state.tahunAjaran)}</select>`)}</div>
+          <div>${UI.field('Semester', `<select class="clay-select" id="rp-sem">${UI.optionsFromList(semOpts.map(v => ({ v, l: v })), 'v', 'l', state.semester)}</select>`)}</div>
+          <div>${UI.field('Dari Tanggal', `<input type="date" class="clay-input" id="rp-dari" value="${state.dari}">`)}</div>
+          <div>${UI.field('Sampai Tanggal', `<input type="date" class="clay-input" id="rp-sampai" value="${state.sampai}">`)}</div>
+          ${(!isWali && !opt.isUstadzScope) ? `<div>${UI.field('Ustadz Pengampu', `<select class="clay-select" id="rp-ust"><option value="">Semua Ustadz</option>${UI.optionsFromList(ustadzOpts, 'id', 'nama', state.ustadzId)}</select>`)}</div>` : ''}
+          ${!isWali ? `<div>${UI.field('Halaqah', `<select class="clay-select" id="rp-hal"><option value="">${opt.isUstadzScope ? 'Semua Halaqah Saya' : 'Semua Halaqah'}</option>${UI.optionsFromList(visibleHalaqahOpts(), 'id', 'nama', state.halaqahId)}</select>`)}</div>` : ''}
+        </div>
+        <div class="rp-format-strip">
+          <div>${UI.field('Model Raport', `<select class="clay-select" id="rp-model">${UI.optionsFromList(RAPORT_MODEL_OPTIONS, 'v', 'l', state.model)}</select>`)}</div>
+          <div>${UI.field('Ukuran Kertas PDF', `<select class="clay-select" id="rp-paper">${UI.optionsFromList(RAPORT_PAPER_OPTIONS, 'v', 'l', state.paper)}</select>`)}</div>
+          <div>
+            <label class="field-label" style="margin-bottom:4px">Margin Kertas (mm)</label>
+            <div class="rp-margin-grid">
+              <label class="rp-margin-item">Atas<input type="number" min="2" max="35" class="clay-input" id="rp-mg-top" value="${state.margin.top}"></label>
+              <label class="rp-margin-item">Kanan<input type="number" min="2" max="35" class="clay-input" id="rp-mg-right" value="${state.margin.right}"></label>
+              <label class="rp-margin-item">Bawah<input type="number" min="2" max="35" class="clay-input" id="rp-mg-bottom" value="${state.margin.bottom}"></label>
+              <label class="rp-margin-item">Kiri<input type="number" min="2" max="35" class="clay-input" id="rp-mg-left" value="${state.margin.left}"></label>
+            </div>
+          </div>
+        </div>
+        ${!isWali ? `<div class="rp-action-bar">
           <div style="flex:1;min-width:220px"><input class="clay-input" id="rp-cari" type="search" placeholder="Cari nama atau NIS santri..." autocomplete="off"></div>
-          <div class="row center" style="gap:10px;flex-wrap:wrap">
-            ${isAdmin ? `<label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none">
-              <input type="checkbox" id="rp-sertakan-kehadiran" ${state.includeAttendance ? 'checked' : ''}>
-              <span>Sertakan Kehadiran</span>
-            </label>` : ''}
+          <div class="row center" style="gap:8px;flex-wrap:wrap">
             <button class="clay-btn secondary" type="button" id="rp-download-zip">⬇ Unduh JPG (ZIP)</button>
             <button class="clay-btn primary" type="button" id="rp-print-all">Cetak / PDF Semua</button>
           </div>
@@ -2525,6 +2596,11 @@ function exportLaporanExcel(filters) {
     const dariEl = container.querySelector('#rp-dari');
     const sampaiEl = container.querySelector('#rp-sampai');
     const modelEl = container.querySelector('#rp-model');
+    const paperEl = container.querySelector('#rp-paper');
+    const mgTopEl = container.querySelector('#rp-mg-top');
+    const mgRightEl = container.querySelector('#rp-mg-right');
+    const mgBottomEl = container.querySelector('#rp-mg-bottom');
+    const mgLeftEl = container.querySelector('#rp-mg-left');
     const ustEl = container.querySelector('#rp-ust');
     const halEl = container.querySelector('#rp-hal');
     const cariEl = container.querySelector('#rp-cari');
@@ -2969,8 +3045,8 @@ function exportLaporanExcel(filters) {
           wrapCanvasLines(ctx0, info.ustadzLabel !== '-' ? info.ustadzLabel : '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
         );
-        const contentH = 196 + totalMetaH + (totalProgH + 116) + (attRowsCount ? 82 + attRowsCount * 38 : 0) + (84 + hCatEst + hRekEst) + (180 + maxSignNameLines * 22 + 48);
-        const H = Math.max(1754, contentH);
+        const contentH = 228 + totalMetaH + (totalProgH + 116) + (attRowsCount ? 82 + attRowsCount * 38 : 0) + (84 + hCatEst + hRekEst) + (180 + maxSignNameLines * 22 + 48);
+        const H = Math.max(raportPaperSpec(state.paper).canvasH, contentH);
 
         const canvas = document.createElement('canvas');
         canvas.width = W;
@@ -2981,23 +3057,26 @@ function exportLaporanExcel(filters) {
         ctx.fillStyle = '#000000';
         ctx.strokeStyle = '#000000';
 
-        let y = 64;
+        let y = 58;
         let textX = pad;
         if (logoImg) {
-          ctx.drawImage(logoImg, pad, y, 86, 86);
-          textX = pad + 106;
+          ctx.drawImage(logoImg, pad, y, 76, 76);
+          textX = pad + 96;
         }
         ctx.font = `700 26px ${fontSans}`;
-        canvasText(ctx, String(d.instName).toUpperCase(), textX, y + 26, W - pad - textX);
+        canvasText(ctx, String(d.instName).toUpperCase(), textX, y + 28, W - pad - textX);
         ctx.font = `400 17px ${fontSans}`;
-        canvasText(ctx, d.instAddr, textX, y + 52, W - pad - textX);
-        ctx.font = `700 21px ${fontSans}`;
-        canvasText(ctx, d.titleId, textX, y + 82, W - pad - textX);
-        y += 104;
+        canvasText(ctx, d.instAddr, textX, y + 56, W - pad - textX);
+        y += 88;
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
         ctx.lineWidth = 1;
-        y += 28;
+        y += 38;
+        ctx.textAlign = 'center';
+        ctx.font = `700 22px ${fontSans}`;
+        canvasText(ctx, d.titleId, W / 2, y, innerW);
+        ctx.textAlign = 'left';
+        y += 42;
 
         calcMeta.forEach(mr => {
           ctx.font = `700 18px ${fontSans}`;
@@ -3170,8 +3249,8 @@ function exportLaporanExcel(filters) {
           wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
         );
         const kopExtraH = (d.instNameAr ? 24 : 0) + (d.instAddrAr ? 20 : 0);
-        const contentH = 225 + kopExtraH + totalMetaH + (totalProgH + 106) + (attRowsCount ? 104 + attRowsCount * 60 : 0) + (82 + totalClosingH) + (245 + maxSignNameLines * 22 + 48);
-        const H = Math.max(1754, contentH);
+        const contentH = 252 + kopExtraH + totalMetaH + (totalProgH + 106) + (attRowsCount ? 104 + attRowsCount * 60 : 0) + (82 + totalClosingH) + (245 + maxSignNameLines * 22 + 48);
+        const H = Math.max(raportPaperSpec(state.paper).canvasH, contentH);
 
         const canvas = document.createElement('canvas');
         canvas.width = W;
@@ -3185,11 +3264,11 @@ function exportLaporanExcel(filters) {
         ctx.strokeStyle = '#000000';
 
         // Kop (Bilingual)
-        let y = 56;
+        let y = 54;
         let textX = pad;
         if (logoImg) {
-          ctx.drawImage(logoImg, pad, y + 6, 90, 90);
-          textX = pad + 110;
+          ctx.drawImage(logoImg, pad, y + 2, 82, 82);
+          textX = pad + 102;
         }
         let ky = y + 24;
         ctx.font = `700 25px ${fontSans}`;
@@ -3212,19 +3291,22 @@ function exportLaporanExcel(filters) {
           ctx.direction = 'ltr';
           ky += 22;
         }
-        ctx.font = `700 20px ${fontSans}`;
-        canvasText(ctx, d.titleId, textX, ky + 4, W - pad - textX);
-        ky += 30;
-        ctx.direction = 'rtl';
-        ctx.textAlign = 'left';
-        ctx.font = `700 21px ${fontAr}`;
-        canvasText(ctx, d.titleAr, textX, ky + 2, W - pad - textX);
-        ctx.direction = 'ltr';
-        y = Math.max(y + 114, ky + 20);
+        y = Math.max(y + 92, ky + 6);
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
         ctx.lineWidth = 1;
+        y += 36;
+        ctx.direction = 'rtl';
+        ctx.textAlign = 'center';
+        ctx.font = `700 23px ${fontAr}`;
+        canvasText(ctx, d.titleAr, W / 2, y, innerW);
         y += 28;
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.font = `700 20px ${fontSans}`;
+        canvasText(ctx, `(${d.titleId})`, W / 2, y, innerW);
+        ctx.textAlign = 'left';
+        y += 38;
 
         calcMeta.forEach(mr => {
           ctx.textAlign = 'left';
@@ -3515,8 +3597,8 @@ function exportLaporanExcel(filters) {
         wrapCanvasLines(ctx0, info.ustadzLabel !== '-' ? info.ustadzLabel : '( .............................. )', colW - 24).length,
         wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
       );
-      const contentH = 210 + totalMetaH + (totalProgH + 110) + (attRowsCount ? 86 + attRowsCount * 42 : 0) + (86 + totalClosingH) + (190 + maxSignNameLines * 24 + 48);
-      const H = Math.max(1754, contentH);
+      const contentH = 235 + totalMetaH + (totalProgH + 110) + (attRowsCount ? 86 + attRowsCount * 42 : 0) + (86 + totalClosingH) + (190 + maxSignNameLines * 24 + 48);
+      const H = Math.max(raportPaperSpec(state.paper).canvasH, contentH);
 
       const canvas = document.createElement('canvas');
       canvas.width = W;
@@ -3528,25 +3610,28 @@ function exportLaporanExcel(filters) {
       ctx.strokeStyle = '#000000';
 
       // Kop RTL (logo on top-right)
-      let y = 64;
+      let y = 58;
       let textRight = W - pad;
       if (logoImg) {
-        ctx.drawImage(logoImg, W - pad - 86, y, 86, 86);
-        textRight = W - pad - 106;
+        ctx.drawImage(logoImg, W - pad - 76, y, 76, 76);
+        textRight = W - pad - 96;
       }
       ctx.direction = 'rtl';
       ctx.textAlign = 'right';
       ctx.font = `700 27px ${fontAr}`;
-      canvasText(ctx, d.instName, textRight, y + 26, textRight - pad);
+      canvasText(ctx, d.instName, textRight, y + 28, textRight - pad);
       ctx.font = `400 18px ${fontAr}`;
-      canvasText(ctx, d.instAddr, textRight, y + 54, textRight - pad);
-      ctx.font = `700 24px ${fontAr}`;
-      canvasText(ctx, d.titleAr, textRight, y + 86, textRight - pad);
-      y += 108;
+      canvasText(ctx, d.instAddr, textRight, y + 56, textRight - pad);
+      y += 88;
       ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
       ctx.lineWidth = 1;
-      y += 30;
+      y += 40;
+      ctx.textAlign = 'center';
+      ctx.font = `700 26px ${fontAr}`;
+      canvasText(ctx, d.titleAr, W / 2, y, innerW);
+      ctx.textAlign = 'right';
+      y += 44;
 
       // Meta 2 columns RTL
       calcMeta.forEach(mr => {
@@ -3780,24 +3865,101 @@ function exportLaporanExcel(filters) {
       const dlJpgBtn = waModal.querySelector('#rp-wa-dl-jpg');
       if (dlJpgBtn) dlJpgBtn.onclick = () => downloadRaportJpg(info);
       const dlPdfBtn = waModal.querySelector('#rp-wa-dl-pdf');
-      if (dlPdfBtn) dlPdfBtn.onclick = () => printRaportSheets(buildRaportSheetHtml(info, state), `Raport_${info.s.nama.replace(/\s+/g, '_')}_${state.semester}${fileSuffix}`);
+      if (dlPdfBtn) dlPdfBtn.onclick = () => printRaportSheets(buildRaportSheetHtml(info, state), `Raport_${info.s.nama.replace(/\s+/g, '_')}_${state.semester}${fileSuffix}`, state.paper, state.margin);
+    }
+
+    function syncMainMarginInputs() {
+      if (mgTopEl) mgTopEl.value = state.margin.top;
+      if (mgRightEl) mgRightEl.value = state.margin.right;
+      if (mgBottomEl) mgBottomEl.value = state.margin.bottom;
+      if (mgLeftEl) mgLeftEl.value = state.margin.left;
+    }
+
+    function mountRaportPdfPreview(hostEl, info, docTitle) {
+      if (!hostEl) return;
+      const spec = raportPaperSpec(state.paper);
+      const mg = normalizeRaportMargin(state.margin);
+      hostEl.innerHTML = `
+        <div class="rp-pdf-shell">
+          <div class="rp-pdf-bar">
+            <div class="row center" style="gap:8px;flex-wrap:wrap">
+              <span class="rp-pdf-badge">PDF</span>
+              <span style="font-weight:600">${UI.esc(docTitle)}.pdf</span>
+              <span class="rp-pdf-dim" style="opacity:0.8">${spec.widthMm} × ${spec.heightMm} mm · Margin ${mg.top}/${mg.right}/${mg.bottom}/${mg.left} mm</span>
+            </div>
+            <div class="row center" style="gap:10px;flex-wrap:wrap">
+              <label class="row center" style="gap:5px;margin:0">
+                <span>Kertas:</span>
+                <select class="rp-pdf-paper-sel">${UI.optionsFromList(RAPORT_PAPER_OPTIONS, 'v', 'l', state.paper)}</select>
+              </label>
+              <div class="row center" style="gap:4px">
+                <span>Margin:</span>
+                <input type="number" min="2" max="35" title="Margin Atas (mm)" data-pdf-mg="top" value="${mg.top}">
+                <input type="number" min="2" max="35" title="Margin Kanan (mm)" data-pdf-mg="right" value="${mg.right}">
+                <input type="number" min="2" max="35" title="Margin Bawah (mm)" data-pdf-mg="bottom" value="${mg.bottom}">
+                <input type="number" min="2" max="35" title="Margin Kiri (mm)" data-pdf-mg="left" value="${mg.left}">
+              </div>
+            </div>
+          </div>
+          <iframe class="rp-pdf-frame" title="Pratinjau PDF Raport"></iframe>
+        </div>`;
+      const frame = hostEl.querySelector('.rp-pdf-frame');
+      const paperSel = hostEl.querySelector('.rp-pdf-paper-sel');
+      const dimEl = hostEl.querySelector('.rp-pdf-dim');
+
+      const loadFrame = () => {
+        const curSpec = raportPaperSpec(state.paper);
+        const curMg = normalizeRaportMargin(state.margin);
+        if (dimEl) dimEl.textContent = `${curSpec.widthMm} × ${curSpec.heightMm} mm · Margin ${curMg.top}/${curMg.right}/${curMg.bottom}/${curMg.left} mm`;
+        const sheet = buildRaportSheetHtml(info, state);
+        frame.onload = () => {
+          try {
+            const doc = frame.contentDocument;
+            const sheetEl = doc && doc.querySelector('.raport-sheet');
+            if (!doc || !sheetEl) return;
+            const avail = Math.max(240, frame.clientWidth - 28);
+            const sheetPx = sheetEl.offsetWidth || Math.round(curSpec.widthMm * 96 / 25.4);
+            doc.body.style.zoom = sheetPx > avail ? String(Math.max(0.32, avail / sheetPx)) : '1';
+          } catch (_) {}
+        };
+        frame.srcdoc = buildRaportDocumentHtml(sheet, docTitle, state.paper, curMg, true);
+      };
+
+      if (paperSel) {
+        paperSel.onchange = () => {
+          state.paper = normalizeRaportPaper(paperSel.value);
+          if (paperEl) paperEl.value = state.paper;
+          loadFrame();
+        };
+      }
+      hostEl.querySelectorAll('[data-pdf-mg]').forEach(inp => {
+        inp.onchange = () => {
+          const next = Object.assign({}, state.margin, { [inp.dataset.pdfMg]: inp.value });
+          state.margin = normalizeRaportMargin(next);
+          inp.value = state.margin[inp.dataset.pdfMg];
+          syncMainMarginInputs();
+          loadFrame();
+        };
+      });
+      loadFrame();
     }
 
     function openPreviewModal(info) {
-      const sheet = buildRaportSheetHtml(info, state);
       const fileSuffix = raportFileSuffix(state.model);
-      UI.openModal({
-        title: `Pratinjau Raport — ${info.s.nama}`,
+      const docTitle = `Raport_${info.s.nama.replace(/\s+/g, '_')}_${state.semester}${fileSuffix}`;
+      const modal = UI.openModal({
+        title: `Pratinjau PDF Raport — ${info.s.nama}`,
         sub: `${state.tahunAjaran} · Semester ${state.semester}`,
         cls: 'modal-lg',
-        bodyHTML: `${previewStyle}<div class="rp-preview-card">${sheet}</div>`,
+        bodyHTML: `${previewStyle}<div id="rp-modal-pdf-host"></div>`,
         actions: [
           { label: 'Tutup', cls: 'ghost', onClick: (m, c) => c() },
           { label: 'Unduh JPG', cls: 'ghost', onClick: () => downloadRaportJpg(info) },
           ...(!isWali ? [{ label: 'Kirim WA', cls: 'secondary', onClick: () => openWaRaportModal(info) }] : []),
-          { label: 'Cetak / Simpan PDF', cls: 'primary', onClick: () => printRaportSheets(sheet, `Raport_${info.s.nama.replace(/\s+/g, '_')}_${state.semester}${fileSuffix}`) }
+          { label: 'Cetak / Simpan PDF', cls: 'primary', onClick: () => printRaportSheets(buildRaportSheetHtml(info, state), docTitle, state.paper, state.margin) }
         ]
       });
+      mountRaportPdfPreview(modal.modal.querySelector('#rp-modal-pdf-host'), info, docTitle);
     }
 
     function updateBulkButtons(count) {
@@ -3822,20 +3984,21 @@ function exportLaporanExcel(filters) {
           return;
         }
         const info = list[0];
-        const sheet = buildRaportSheetHtml(info, state);
+        const docTitle = `Raport_${info.s.nama.replace(/\s+/g, '_')}_${state.semester}${raportFileSuffix(state.model)}`;
         bodyEl.innerHTML = `
           <div class="clay-card rp-preview-card">
             <div class="row center" style="justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
-              <div class="section-title" style="margin:0">Kartu Raport Santri</div>
+              <div class="section-title" style="margin:0">Kartu Raport Santri (Format PDF)</div>
               <div class="row" style="gap:8px">
                 <button class="clay-btn secondary" type="button" id="rp-wali-jpg">Unduh JPG (TTD &amp; Cap)</button>
                 <button class="clay-btn primary" type="button" id="rp-wali-print">Cetak / Unduh PDF</button>
               </div>
             </div>
-            ${sheet}
+            <div id="rp-wali-pdf-host"></div>
           </div>`;
+        mountRaportPdfPreview(bodyEl.querySelector('#rp-wali-pdf-host'), info, docTitle);
         bodyEl.querySelector('#rp-wali-jpg').onclick = () => downloadRaportJpg(info);
-        bodyEl.querySelector('#rp-wali-print').onclick = () => printRaportSheets(sheet, `Raport_${info.s.nama.replace(/\s+/g, '_')}_${state.semester}${raportFileSuffix(state.model)}`);
+        bodyEl.querySelector('#rp-wali-print').onclick = () => printRaportSheets(buildRaportSheetHtml(info, state), docTitle, state.paper, state.margin);
         return;
       }
 
@@ -3907,6 +4070,20 @@ function exportLaporanExcel(filters) {
     dariEl.onchange = () => { state.dari = dariEl.value; paint(); };
     sampaiEl.onchange = () => { state.sampai = sampaiEl.value; paint(); };
     if (modelEl) modelEl.onchange = () => { state.model = normalizeRaportModel(modelEl.value); paint(); };
+    if (paperEl) paperEl.onchange = () => { state.paper = normalizeRaportPaper(paperEl.value); paint(); };
+    [
+      [mgTopEl, 'top'],
+      [mgRightEl, 'right'],
+      [mgBottomEl, 'bottom'],
+      [mgLeftEl, 'left']
+    ].forEach(([el, key]) => {
+      if (!el) return;
+      el.onchange = () => {
+        state.margin = normalizeRaportMargin(Object.assign({}, state.margin, { [key]: el.value }));
+        el.value = state.margin[key];
+        paint();
+      };
+    });
     if (ustEl) ustEl.onchange = () => {
       state.ustadzId = ustEl.value;
       const allowedHalaqahs = visibleHalaqahOpts();
@@ -3929,7 +4106,7 @@ function exportLaporanExcel(filters) {
     };
     if (printAllBtn) printAllBtn.onclick = () => {
       const sheets = filteredSantri().map(s => buildRaportSheetHtml(buildRaportInfo(s, state), state)).join('');
-      printRaportSheets(sheets, `Raport_${bulkScopeSlug()}_${safeFilename(state.tahunAjaran)}_${safeFilename(state.semester)}${raportFileSuffix(state.model)}`);
+      printRaportSheets(sheets, `Raport_${bulkScopeSlug()}_${safeFilename(state.tahunAjaran)}_${safeFilename(state.semester)}${raportFileSuffix(state.model)}`, state.paper, state.margin);
     };
     if (zipAllBtn) zipAllBtn.onclick = () => {
       const infos = filteredSantri().map(s => buildRaportInfo(s, state));

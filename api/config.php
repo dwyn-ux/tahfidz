@@ -619,6 +619,8 @@ function getSettings(): array {
     $merged['subscription'] = normalizeSubscription($merged['subscription'] ?? []);
     $merged['sesiHalaqah'] = normalizeSesiHalaqah($merged['sesiHalaqah'] ?? []);
     $merged['raportModel'] = normalizeRaportModel($merged['raportModel'] ?? 'model1');
+    $merged['raportPaper'] = normalizeRaportPaper($merged['raportPaper'] ?? 'A4');
+    $merged['raportMargin'] = normalizeRaportMargin($merged['raportMargin'] ?? []);
     $merged['laporanSertakanKehadiran'] = normalizeBoolSetting($merged['laporanSertakanKehadiran'] ?? null, true);
     $merged['raportSertakanKehadiran'] = normalizeBoolSetting($merged['raportSertakanKehadiran'] ?? null, true);
     return $merged;
@@ -628,6 +630,8 @@ function saveSettings(array $s) {
     $s['subscription'] = normalizeSubscription($s['subscription'] ?? []);
     $s['sesiHalaqah'] = normalizeSesiHalaqah($s['sesiHalaqah'] ?? []);
     $s['raportModel'] = normalizeRaportModel($s['raportModel'] ?? 'model1');
+    $s['raportPaper'] = normalizeRaportPaper($s['raportPaper'] ?? 'A4');
+    $s['raportMargin'] = normalizeRaportMargin($s['raportMargin'] ?? []);
     $s['laporanSertakanKehadiran'] = normalizeBoolSetting($s['laporanSertakanKehadiran'] ?? null, true);
     $s['raportSertakanKehadiran'] = normalizeBoolSetting($s['raportSertakanKehadiran'] ?? null, true);
     $data = json_encode($s, JSON_UNESCAPED_UNICODE);
@@ -637,6 +641,23 @@ function saveSettings(array $s) {
 function normalizeRaportModel($raw): string {
     $v = is_string($raw) ? trim($raw) : '';
     return in_array($v, ['model1', 'model2', 'model3'], true) ? $v : 'model1';
+}
+function normalizeRaportPaper($raw): string {
+    $v = strtoupper(is_string($raw) ? trim($raw) : '');
+    return $v === 'F4' ? 'F4' : 'A4';
+}
+function normalizeRaportMargin($raw): array {
+    $r = is_array($raw) ? $raw : [];
+    $clamp = static function ($val): int {
+        if (!is_numeric($val)) return 10;
+        return max(2, min(35, (int)round((float)$val)));
+    };
+    return [
+        'top' => $clamp($r['top'] ?? 10),
+        'right' => $clamp($r['right'] ?? 10),
+        'bottom' => $clamp($r['bottom'] ?? 10),
+        'left' => $clamp($r['left'] ?? 10),
+    ];
 }
 function defaultSettings(): array {
     return [
@@ -657,6 +678,8 @@ function defaultSettings(): array {
         'ttdPimpinan' => '',
         'capLembaga' => '',
         'raportModel' => 'model1',
+        'raportPaper' => 'A4',
+        'raportMargin' => ['top' => 10, 'right' => 10, 'bottom' => 10, 'left' => 10],
         'laporanSertakanKehadiran' => true,
         'raportSertakanKehadiran' => true,
         'tahunAjaran' => '2025/2026',

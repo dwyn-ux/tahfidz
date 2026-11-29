@@ -176,7 +176,7 @@ const Store = (() => {
     return {
       settings: {
         namaLembaga: 'Rumah Tahfidz Al-Hikmah', namaLembagaArab: '', alamat: 'Jl. Pendidikan No. 10, Jakarta', alamatArab: '',
-        kota: '', kotaArab: '', jabatanPimpinan: 'Mudir / Kepala Lembaga', jabatanPimpinanArab: '', namaPimpinan: '', namaPimpinanArab: '', raportModel: 'model1',
+        kota: '', kotaArab: '', jabatanPimpinan: 'Mudir / Kepala Lembaga', jabatanPimpinanArab: '', namaPimpinan: '', namaPimpinanArab: '', raportModel: 'model1', raportPaper: 'A4', raportMargin: { top: 10, right: 10, bottom: 10, left: 10 },
         laporanSertakanKehadiran: true, raportSertakanKehadiran: true,
         tahunAjaran: '2025/2026', semester: 'Ganjil',
         standarPenilaian: 'A (90-100), B (80-89), C (70-79), D (<70)',
@@ -932,6 +932,10 @@ const Store = (() => {
     };
     settings.sesiHalaqah = normalizeSesiHalaqah(settings.sesiHalaqah);
     settings.raportModel = ['model1', 'model2', 'model3'].includes(settings.raportModel) ? settings.raportModel : 'model1';
+    settings.raportPaper = String(settings.raportPaper || '').toUpperCase() === 'F4' ? 'F4' : 'A4';
+    const rawRm = (settings.raportMargin && typeof settings.raportMargin === 'object') ? settings.raportMargin : {};
+    const normMm = v => { const n = Number(v); return Number.isFinite(n) ? Math.max(2, Math.min(35, Math.round(n))) : 10; };
+    settings.raportMargin = { top: normMm(rawRm.top), right: normMm(rawRm.right), bottom: normMm(rawRm.bottom), left: normMm(rawRm.left) };
     const normBool = (val, def = true) => (val === undefined || val === null ? def : (val === true || val === 1 || val === '1' || val === 'true'));
     settings.laporanSertakanKehadiran = normBool(settings.laporanSertakanKehadiran, true);
     settings.raportSertakanKehadiran = normBool(settings.raportSertakanKehadiran, true);
