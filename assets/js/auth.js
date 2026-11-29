@@ -4,6 +4,7 @@
 const Auth = (() => {
   function renderLogin(initialError = '') {
     document.body.classList.remove('q-reading-fullscreen');
+    if (typeof UI !== 'undefined' && UI.setFloatingTranslatorVisible) UI.setFloatingTranslatorVisible(false);
     const app = document.getElementById('app');
     app.innerHTML = `
       <div class="auth-wrap">

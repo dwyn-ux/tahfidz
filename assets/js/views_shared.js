@@ -11,6 +11,9 @@ const Shared = (() => {
   function shell(role, navItems, contentHTML) {
     const session = Store.getSession();
     const db = Store.get();
+    if (typeof UI !== 'undefined' && UI.setFloatingTranslatorVisible) {
+      UI.setFloatingTranslatorVisible(!!session);
+    }
     let userName = 'Pengguna';
     if (role === 'superuser') userName = 'Superuser';
     else if (role === 'admin') userName = 'Administrator';

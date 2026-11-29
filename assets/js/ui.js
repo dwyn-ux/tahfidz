@@ -255,5 +255,222 @@ const UI = (() => {
     });
   }
 
-  return { el, esc, safeUrl, readImageDataUrl, fmtDate, fmtDateTime, toast, openModal, closeModal, confirmDialog, openKitabViewer, field, optionsFromList, surahOptions };
+  let ftState = { init: false, visible: false, open: false, from: 'id', to: 'ar', lastEl: null, btn: null, panel: null };
+
+  function offlineTranslateFallback(text, from, to) {
+    if (from === 'id' && to === 'ar') {
+      const dict = {
+        'sangat baik': 'ممتاز جدًا', 'baik sekali': 'ممتاز', 'baik': 'جيد', 'cukup': 'مقبول',
+        'perlu bimbingan': 'يحتاج إلى التوجيه', 'mudir': 'مدير المؤسسة', 'kepala lembaga': 'مدير المؤسسة',
+        'rumah tahfidz': 'دار التحفيظ', 'pondok pesantren': 'معهد', 'pertahankan': 'حافظ على هذا المستوى',
+        'lancar': 'فصيح ومتقن', 'hafalan lancar': 'حفظ متقن وسلس', 'tingkatkan': 'طور مستواك'
+      };
+      const key = text.trim().toLowerCase();
+      if (dict[key]) return dict[key];
+      const dig = [['sy', 'ش'], ['kh', 'خ'], ['sh', 'ص'], ['dz', 'ذ'], ['ts', 'ث'], ['th', 'ط'], ['dh', 'ض'], ['gh', 'غ'], ['ng', 'نغ'], ['ny', 'ني']];
+      const mono = {
+        a: 'ا', b: 'ب', c: 'ج', d: 'د', e: 'ي', f: 'ف', g: 'غ', h: 'ه', i: 'ي', j: 'ج',
+        k: 'ك', l: 'ل', m: 'م', n: 'ن', o: 'و', p: 'ف', q: 'ق', r: 'ر', s: 'س', t: 'ت',
+        u: 'و', v: 'ف', w: 'و', x: 'كس', y: 'ي', z: 'ز'
+      };
+      return text.split(/(\s+)/).map(tok => {
+        if (!tok.trim()) return tok;
+        const low = tok.toLowerCase();
+        if (dict[low]) return dict[low];
+        if (low === 'muhammad') return 'محمد';
+        if (low === 'ahmad') return 'أحمد';
+        if (low === 'abdullah') return 'عبد الله';
+        if (low === 'aisyah') return 'عائشة';
+        if (low === 'fatimah') return 'فاطمة';
+        let w = low.replace(/^al[-\s]?/, 'ال');
+        dig.forEach(([lat, ar]) => { w = w.split(lat).join(ar); });
+        return [...w].map(ch => mono[ch] || ch).join('');
+      }).join('');
+    }
+    return '';
+  }
+
+  function isTrackableEditable(node) {
+    if (!node || !node.matches || node.disabled || node.readOnly) return false;
+    if (ftState.panel && ftState.panel.contains(node)) return false;
+    if (node.tagName === 'TEXTAREA') return true;
+    if (node.tagName === 'INPUT') {
+      const t = (node.type || 'text').toLowerCase();
+      return ['text', 'search', ''].includes(t);
+    }
+    return false;
+  }
+
+  function ensureFloatingTranslator() {
+    if (ftState.init || typeof document === 'undefined' || !document.body) return;
+    ftState.init = true;
+
+    const btn = el(`<button type="button" class="floating-tr-btn hidden" id="floating-translate-btn" title="Terjemah Cepat Indonesia ↔ Arab" aria-label="Buka Terjemah Cepat">
+      <span style="font-family:'Amiri',serif;font-size:17px;line-height:1">ع</span>
+      <span>Terjemah</span>
+    </button>`);
+    const panel = el(`<div class="floating-tr-panel hidden" id="floating-translate-panel" role="dialog" aria-label="Terjemah Cepat">
+      <div class="floating-tr-hdr">
+        <div style="font-weight:700;font-size:13.5px" id="ft-dir-title">Indonesia → Arab</div>
+        <div class="row center" style="gap:6px">
+          <button type="button" class="clay-btn sm ghost" id="ft-swap" style="background:rgba(255,255,255,.18);color:#fff;border:0;padding:4px 8px;font-size:11.5px">⇄ Tukar</button>
+          <button type="button" class="clay-btn sm ghost" id="ft-close" style="background:transparent;color:#fff;border:0;padding:2px 8px;font-size:16px">×</button>
+        </div>
+      </div>
+      <div class="floating-tr-body">
+        <div class="row center" style="justify-content:space-between;gap:6px">
+          <span class="muted" style="font-size:11.5px;font-weight:600" id="ft-src-lbl">Teks Indonesia</span>
+          <button type="button" class="clay-btn sm ghost" id="ft-pull" style="padding:3px 8px;font-size:11.5px">Ambil dari Kolom</button>
+        </div>
+        <textarea class="clay-textarea" id="ft-src" rows="2" placeholder="Ketik kata, nama santri, atau catatan raport..."></textarea>
+        <div class="floating-tr-actions">
+          <button type="button" class="clay-btn sm primary" id="ft-go">Terjemahkan</button>
+          <span class="muted" id="ft-status" style="font-size:11px"></span>
+        </div>
+        <span class="muted" style="font-size:11.5px;font-weight:600" id="ft-out-lbl">Hasil Arab</span>
+        <textarea class="clay-textarea floating-tr-out" id="ft-out" dir="rtl" rows="2" readonly placeholder="Hasil terjemahan tampil di sini..."></textarea>
+        <div class="floating-tr-actions">
+          <button type="button" class="clay-btn sm ghost" id="ft-copy">Salin</button>
+          <button type="button" class="clay-btn sm secondary" id="ft-paste">Tempel ke Kolom Aktif</button>
+        </div>
+      </div>
+    </div>`);
+
+    document.body.appendChild(btn);
+    document.body.appendChild(panel);
+    ftState.btn = btn;
+    ftState.panel = panel;
+
+    document.addEventListener('focusin', (e) => {
+      if (isTrackableEditable(e.target)) ftState.lastEl = e.target;
+    });
+
+    const srcEl = panel.querySelector('#ft-src');
+    const outEl = panel.querySelector('#ft-out');
+    const dirTitle = panel.querySelector('#ft-dir-title');
+    const srcLbl = panel.querySelector('#ft-src-lbl');
+    const outLbl = panel.querySelector('#ft-out-lbl');
+    const statusEl = panel.querySelector('#ft-status');
+    const goBtn = panel.querySelector('#ft-go');
+
+    const syncDirectionUI = () => {
+      const idToAr = ftState.from === 'id';
+      dirTitle.textContent = idToAr ? 'Indonesia → Arab' : 'Arab → Indonesia';
+      srcLbl.textContent = idToAr ? 'Teks Indonesia' : 'Teks Arab';
+      outLbl.textContent = idToAr ? 'Hasil Arab' : 'Hasil Indonesia';
+      srcEl.dir = idToAr ? 'ltr' : 'rtl';
+      outEl.dir = idToAr ? 'rtl' : 'ltr';
+      outEl.style.fontFamily = idToAr ? "'Amiri', serif" : 'inherit';
+      outEl.style.fontSize = idToAr ? '16px' : '13.5px';
+    };
+
+    const runTranslate = async () => {
+      const txt = srcEl.value.trim();
+      if (!txt) { toast('Ketik teks yang ingin diterjemahkan', 'error'); srcEl.focus(); return; }
+      goBtn.disabled = true;
+      goBtn.textContent = 'Menerjemahkan...';
+      statusEl.textContent = '';
+      try {
+        if (typeof Store !== 'undefined' && typeof Store.api === 'function') {
+          const res = await Store.api('translate', 'POST', { text: txt, from: ftState.from, to: ftState.to });
+          if (res && res.translatedText) {
+            outEl.value = res.translatedText;
+            statusEl.textContent = res.engine === 'mymemory' ? 'MyMemory' : 'Google Translate';
+            return;
+          }
+        }
+        throw new Error('offline');
+      } catch (_) {
+        const fb = offlineTranslateFallback(txt, ftState.from, ftState.to);
+        if (fb) {
+          outEl.value = fb;
+          statusEl.textContent = 'Mode offline (transliterasi/kamus)';
+        } else {
+          toast('Terjemah online membutuhkan koneksi internet', 'error');
+        }
+      } finally {
+        goBtn.disabled = false;
+        goBtn.textContent = 'Terjemahkan';
+      }
+    };
+
+    btn.onclick = () => {
+      ftState.open = !ftState.open;
+      panel.classList.toggle('hidden', !ftState.open);
+      if (ftState.open) {
+        if (!srcEl.value.trim() && ftState.lastEl && ftState.lastEl.isConnected && ftState.lastEl.value) {
+          srcEl.value = ftState.lastEl.value;
+        }
+        srcEl.focus();
+      }
+    };
+    panel.querySelector('#ft-close').onclick = () => {
+      ftState.open = false;
+      panel.classList.add('hidden');
+    };
+    panel.querySelector('#ft-swap').onclick = () => {
+      const prevFrom = ftState.from;
+      ftState.from = ftState.to;
+      ftState.to = prevFrom;
+      if (outEl.value.trim()) {
+        srcEl.value = outEl.value.trim();
+        outEl.value = '';
+      }
+      statusEl.textContent = '';
+      syncDirectionUI();
+    };
+    panel.querySelector('#ft-pull').onclick = () => {
+      const target = ftState.lastEl;
+      if (!target || !target.isConnected) {
+        toast('Klik dulu salah satu kolom input, lalu tekan Ambil', 'info');
+        return;
+      }
+      srcEl.value = target.value || '';
+      srcEl.focus();
+    };
+    goBtn.onclick = runTranslate;
+    srcEl.onkeydown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runTranslate();
+      }
+    };
+    panel.querySelector('#ft-copy').onclick = async () => {
+      const val = outEl.value.trim();
+      if (!val) { toast('Belum ada hasil terjemahan', 'info'); return; }
+      try {
+        await navigator.clipboard.writeText(val);
+        toast('Terjemahan disalin ✓', 'success');
+      } catch (_) {
+        outEl.select();
+        toast('Teks dipilih, tekan Ctrl+C untuk menyalin', 'info');
+      }
+    };
+    panel.querySelector('#ft-paste').onclick = () => {
+      const val = outEl.value.trim();
+      if (!val) { toast('Belum ada hasil terjemahan', 'info'); return; }
+      const target = ftState.lastEl;
+      if (!target || !target.isConnected || target.disabled || target.readOnly) {
+        toast('Klik kolom tujuan terlebih dahulu, lalu tekan Tempel', 'info');
+        return;
+      }
+      target.value = val;
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+      target.focus();
+      toast('Ditempel ke kolom aktif ✓', 'success');
+    };
+  }
+
+  function setFloatingTranslatorVisible(show) {
+    ensureFloatingTranslator();
+    ftState.visible = !!show;
+    if (ftState.btn) ftState.btn.classList.toggle('hidden', !ftState.visible);
+    if (!ftState.visible && ftState.panel) {
+      ftState.open = false;
+      ftState.panel.classList.add('hidden');
+    }
+  }
+
+  return { el, esc, safeUrl, readImageDataUrl, fmtDate, fmtDateTime, toast, openModal, closeModal, confirmDialog, openKitabViewer, field, optionsFromList, surahOptions, setFloatingTranslatorVisible };
 })();

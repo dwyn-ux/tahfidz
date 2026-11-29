@@ -540,6 +540,50 @@ switch ($action) {
         ]);
         break;
 
+    case 'translate':
+        requireAuth();
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') err('Method not allowed', 405);
+        $b = body();
+        $text = trim((string)($b['text'] ?? ''));
+        if ($text === '') err('Teks terjemahan wajib diisi.', 400);
+        if (mb_strlen($text, 'UTF-8') > 1500) err('Teks terlalu panjang (maksimal 1500 karakter).', 400);
+        $allowedLang = ['id', 'ar', 'en'];
+        $from = in_array($b['from'] ?? '', $allowedLang, true) ? $b['from'] : 'id';
+        $to = in_array($b['to'] ?? '', $allowedLang, true) ? $b['to'] : 'ar';
+        if ($from === $to) {
+            send(['ok' => true, 'translatedText' => $text, 'sourceLang' => $from, 'targetLang' => $to, 'engine' => 'identity']);
+            break;
+        }
+        $q = urlencode($text);
+        $translated = '';
+        $engine = '';
+        $rawGtx = translateFetchUrl("https://translate.googleapis.com/translate_a/single?client=gtx&sl=$from&tl=$to&dt=t&q=$q");
+        if ($rawGtx) {
+            $json = json_decode($rawGtx, true);
+            if (is_array($json) && !empty($json[0]) && is_array($json[0])) {
+                foreach ($json[0] as $seg) {
+                    if (is_array($seg) && isset($seg[0])) $translated .= (string)$seg[0];
+                }
+                if ($translated !== '') $engine = 'google';
+            }
+        }
+        if ($translated === '') {
+            $rawMm = translateFetchUrl("https://api.mymemory.translated.net/get?q=$q&langpair=" . urlencode("$from|$to"));
+            if ($rawMm) {
+                $mm = json_decode($rawMm, true);
+                $cand = trim((string)($mm['responseData']['translatedText'] ?? ''));
+                if ($cand !== '' && stripos($cand, 'MYMEMORY WARNING') === false) {
+                    $translated = $cand;
+                    $engine = 'mymemory';
+                }
+            }
+        }
+        if ($translated === '') {
+            err('Layanan terjemah online sedang tidak terjangkau.', 502);
+        }
+        send(['ok' => true, 'translatedText' => $translated, 'sourceLang' => $from, 'targetLang' => $to, 'engine' => $engine]);
+        break;
+
     default:
         err('Unknown action', 404);
 }
@@ -547,6 +591,28 @@ switch ($action) {
     // Log the real error (web-inaccessible api/error.log) but never leak it to clients.
     error_log('[tahfidzku] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
     err('Terjadi kesalahan server. Cek api/error.log.', 500);
+}
+
+function translateFetchUrl(string $url): ?string {
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        $opts = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT => 6,
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_USERAGENT => 'Mozilla/5.0',
+        ];
+        if (defined('CURLSSLOPT_NATIVE_CA')) $opts[CURLOPT_SSL_OPTIONS] = CURLSSLOPT_NATIVE_CA;
+        curl_setopt_array($ch, $opts);
+        $out = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        return ($out !== false && $code >= 200 && $code < 300) ? (string)$out : null;
+    }
+    $ctx = stream_context_create(['http' => ['timeout' => 6, 'header' => "User-Agent: Mozilla/5.0\r\n"]]);
+    $out = @file_get_contents($url, false, $ctx);
+    return $out !== false ? (string)$out : null;
 }
 
 function enforceUstadzAttendanceWrite(array $u, string $type, array $rec): array {
