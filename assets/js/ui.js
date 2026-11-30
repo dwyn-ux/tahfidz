@@ -266,26 +266,7 @@ const UI = (() => {
         'lancar': 'فصيح ومتقن', 'hafalan lancar': 'حفظ متقن وسلس', 'tingkatkan': 'طور مستواك'
       };
       const key = text.trim().toLowerCase();
-      if (dict[key]) return dict[key];
-      const dig = [['sy', 'ش'], ['kh', 'خ'], ['sh', 'ص'], ['dz', 'ذ'], ['ts', 'ث'], ['th', 'ط'], ['dh', 'ض'], ['gh', 'غ'], ['ng', 'نغ'], ['ny', 'ني']];
-      const mono = {
-        a: 'ا', b: 'ب', c: 'ج', d: 'د', e: 'ي', f: 'ف', g: 'غ', h: 'ه', i: 'ي', j: 'ج',
-        k: 'ك', l: 'ل', m: 'م', n: 'ن', o: 'و', p: 'ف', q: 'ق', r: 'ر', s: 'س', t: 'ت',
-        u: 'و', v: 'ف', w: 'و', x: 'كس', y: 'ي', z: 'ز'
-      };
-      return text.split(/(\s+)/).map(tok => {
-        if (!tok.trim()) return tok;
-        const low = tok.toLowerCase();
-        if (dict[low]) return dict[low];
-        if (low === 'muhammad') return 'محمد';
-        if (low === 'ahmad') return 'أحمد';
-        if (low === 'abdullah') return 'عبد الله';
-        if (low === 'aisyah') return 'عائشة';
-        if (low === 'fatimah') return 'فاطمة';
-        let w = low.replace(/^al[-\s]?/, 'ال');
-        dig.forEach(([lat, ar]) => { w = w.split(lat).join(ar); });
-        return [...w].map(ch => mono[ch] || ch).join('');
-      }).join('');
+      return dict[key] || '';
     }
     return '';
   }
@@ -372,7 +353,7 @@ const UI = (() => {
       statusEl.textContent = '';
       try {
         if (typeof Store !== 'undefined' && typeof Store.api === 'function') {
-          const res = await Store.api('translate', 'POST', { text: txt, from: ftState.from, to: ftState.to });
+          const res = await Store.api('translate', { method: 'POST', body: { text: txt, from: ftState.from, to: ftState.to } });
           if (res && res.translatedText) {
             outEl.value = res.translatedText;
             statusEl.textContent = res.engine === 'mymemory' ? 'MyMemory' : 'Google Translate';
@@ -384,7 +365,7 @@ const UI = (() => {
         const fb = offlineTranslateFallback(txt, ftState.from, ftState.to);
         if (fb) {
           outEl.value = fb;
-          statusEl.textContent = 'Mode offline (transliterasi/kamus)';
+          statusEl.textContent = 'Mode offline (kamus)';
         } else {
           toast('Terjemah online membutuhkan koneksi internet', 'error');
         }

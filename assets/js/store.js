@@ -1835,7 +1835,7 @@ const Store = (() => {
   }
 
   return {
-    load, laporanData, save, get, reset, uid, log, nowISO, todayStr, invalidateDerivedDataCaches,
+    api, load, laporanData, save, get, reset, uid, log, nowISO, todayStr, invalidateDerivedDataCaches,
     santri: () => (db.santri || []),
     getSettings: () => (db.settings || {}),
     DEFAULT_FEATURES, hasFeature,
