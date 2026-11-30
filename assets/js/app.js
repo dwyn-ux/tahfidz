@@ -242,6 +242,7 @@ function setFavicon(dataUrl) {
   const db = Store.get();
   const logo = db.settings && db.settings.logo;
   if (logo) link.href = logo;
+  else link.href = 'assets/icons/icon-192.png?v=2';
 }
 
 // Init datalist & boot

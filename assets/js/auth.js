@@ -11,7 +11,7 @@ const Auth = (() => {
         <div class="clay-card auth-card">
           <div style="text-align:center;margin-bottom:20px">
             <div class="brand" style="justify-content:center;margin-bottom:6px">
-              <span class="logo" style="width:42px;height:42px;border-radius:10px;background:var(--primary);color:#fff;display:inline-grid;place-items:center;">${Shared.icon('quran')}</span>
+              <img src="assets/icons/icon-192.png?v=2" alt="Tahfidzku" class="logo" style="width:42px;height:42px;border-radius:10px;object-fit:contain;background:#fff;box-shadow:0 2px 6px rgba(15,23,42,.08)" />
               <span style="font-size:24px;font-weight:700;color:var(--text);letter-spacing:-0.5px">Tahfidzku</span>
             </div>
             <div class="tagline" style="color:var(--text-soft);font-size:13.5px;margin:0">Sistem Informasi Pembelajaran Tahfidz Al-Qur'an</div>
