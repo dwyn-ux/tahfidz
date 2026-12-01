@@ -1,5 +1,6 @@
-# Local database (regenerated via install.php)
+# Local database (regenerated via install.php / seed_demo.php)
 api/tahfidzku.sqlite
+api/demo_seed.sqlite
 
 # Secrets — NEVER commit these
 api/.env

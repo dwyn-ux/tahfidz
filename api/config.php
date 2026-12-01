@@ -50,9 +50,47 @@ define('DB_PASS', isset($envVars['DB_PASS']) ? $envVars['DB_PASS'] : '');
 define('DB_CHARSET', isset($envVars['DB_CHARSET']) ? $envVars['DB_CHARSET'] : 'utf8mb4');
 
 // DB_DRIVER: 'mysql' (shared hosting) or 'sqlite' (local dev, no MySQL needed)
-define('DB_DRIVER', isset($envVars['DB_DRIVER']) ? $envVars['DB_DRIVER'] : 'sqlite');
+if (!defined('DB_DRIVER')) define('DB_DRIVER', isset($envVars['DB_DRIVER']) ? $envVars['DB_DRIVER'] : 'sqlite');
 // SQLite file (used only when DB_DRIVER === 'sqlite')
-define('DB_SQLITE_PATH', __DIR__ . '/tahfidzku.sqlite');
+if (!defined('DB_SQLITE_PATH')) define('DB_SQLITE_PATH', __DIR__ . '/tahfidzku.sqlite');
+
+define('DEMO_MODE', in_array(strtolower(trim((string)($envVars['DEMO_MODE'] ?? ''))), ['1', 'true', 'yes', 'on'], true));
+define('DEMO_WEB_URL', trim((string)($envVars['DEMO_WEB_URL'] ?? '')));
+
+function isDemoMode(): bool {
+    return DEMO_MODE;
+}
+
+function demoUserForRole(string $role): ?array {
+    if (!in_array($role, ['admin', 'ustadz', 'wali', 'pengawas'], true)) {
+        return null;
+    }
+    $stmt = pdo()->prepare('SELECT * FROM users WHERE role = ? ORDER BY id ASC LIMIT 1');
+    $stmt->execute([$role]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function demoRoleAccounts(): array {
+    $meta = [
+        'admin' => ['label' => 'Admin Lembaga', 'desc' => 'Kelola santri, halaqah, SPP, raport & pengaturan'],
+        'ustadz' => ['label' => 'Ustadz Pengampu', 'desc' => 'Input setoran ziyadah, tahsin, murojaah & presensi'],
+        'wali' => ['label' => 'Wali Santri', 'desc' => 'Pantau capaian hafalan anak, absensi, raport & SPP'],
+        'pengawas' => ['label' => 'Pengawas / Mudir', 'desc' => 'Live monitor halaqah, rekap setoran & laporan'],
+    ];
+    $out = [];
+    foreach ($meta as $role => $info) {
+        $u = demoUserForRole($role);
+        if (!$u) continue;
+        $out[] = [
+            'role' => $role,
+            'username' => (string)$u['username'],
+            'label' => $info['label'],
+            'desc' => $info['desc'],
+        ];
+    }
+    return $out;
+}
 
 /* ---------------- APP_TIMEZONE ----------------
  * Server sering berjalan di UTC, sedangkan browser pengguna memakai zona waktu

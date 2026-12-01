@@ -177,7 +177,23 @@ const App = (() => {
     startTableEnhancer();
     const startupStatus = document.getElementById('startup-status');
     if (startupStatus) startupStatus.textContent = 'Memuat data akun...';
-    const session = Store.getSession();
+    const demoInfo = (typeof Store.loadDemoInfo === 'function')
+      ? await Store.loadDemoInfo().catch(() => ({ demoMode: false }))
+      : { demoMode: false };
+    const reqDemoRole = new URLSearchParams(window.location.search).get('demo_role');
+    let session = Store.getSession();
+    if (demoInfo && demoInfo.demoMode && reqDemoRole && (!session || session.role !== reqDemoRole)) {
+      if (['admin', 'ustadz', 'wali', 'pengawas'].includes(reqDemoRole)) {
+        const res = await Store.demoLogin(reqDemoRole);
+        if (res.ok) {
+          session = Store.getSession();
+          options = Object.assign({}, options, { dataLoaded: false });
+          const url = new URL(window.location.href);
+          url.searchParams.delete('demo_role');
+          window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+        }
+      }
+    }
     if (!session) { Auth.renderLogin(); return; }
     const role = session.role;
     if (!defaultRoute[role]) { Auth.renderLogin(); return; }

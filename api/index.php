@@ -43,6 +43,32 @@ switch ($action) {
         send(['token' => makeToken($pub), 'user' => $pub]);
         break;
 
+    case 'demo_info':
+        send([
+            'demoMode' => isDemoMode(),
+            'webUrl' => isDemoMode() ? DEMO_WEB_URL : '',
+            'roles' => isDemoMode() ? demoRoleAccounts() : [],
+        ]);
+        break;
+
+    case 'demo_login':
+        if (!isDemoMode()) err('Mode demo tidak aktif.', 403);
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') err('Method not allowed', 405);
+        $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+        if (!rateLimit('demo_login_' . $ip, 30, 60)) {
+            err('Terlalu banyak permintaan login demo. Tunggu sebentar.', 429);
+        }
+        $b = body();
+        $role = trim((string)($b['role'] ?? ''));
+        if (!in_array($role, ['admin', 'ustadz', 'wali', 'pengawas'], true)) {
+            err('Peran demo tidak valid.', 400);
+        }
+        $u = demoUserForRole($role);
+        if (!$u) err('Akun demo untuk peran ini belum tersedia.', 404);
+        $pub = publicUser($u);
+        send(['token' => makeToken($pub), 'user' => $pub]);
+        break;
+
     case 'me':
         $u = requireAuth();
         send(['user' => ['id' => $u['uid'], 'role' => $u['role'], 'refId' => $u['refId']]]);
@@ -50,6 +76,7 @@ switch ($action) {
 
     case 'password':
         $u = requireAuth();
+        if (isDemoMode()) err('Mode Demo: perubahan password dinonaktifkan.', 403);
         $b = body();
         $stmt = pdo()->prepare('SELECT * FROM users WHERE id = ?');
         $stmt->execute([$u['uid']]);
@@ -214,6 +241,7 @@ switch ($action) {
     /* ---------------- RESET (admin / superuser reseed) ---------------- */
     case 'reset':
         $u = requireAdminOrSuperuser();
+        if (isDemoMode()) err('Mode Demo: reset data dinonaktifkan (data direset berkala otomatis).', 403);
         // Bersihkan data aktif saja. Setelah migrasi, tabel `records` lama
         // tetap merupakan arsip rollback dan tidak pernah dihapus di sini.
         $prevSettings = getSettings();
@@ -318,11 +346,13 @@ switch ($action) {
                     if (!is_array($usr) || empty($usr['id'])) continue;
                     upsertUserFromPayload($usr, $u['role']);
                 }
-                foreach (($changes['users']['remove'] ?? []) as $id) {
-                    if (is_string($id) && $id !== '' && $id !== $u['uid']) {
-                        $target = getUserById($id);
-                        if ($target && ($target['role'] ?? '') === 'superuser' && $u['role'] !== 'superuser') continue;
-                        pdo()->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
+                if (!isDemoMode()) {
+                    foreach (($changes['users']['remove'] ?? []) as $id) {
+                        if (is_string($id) && $id !== '' && $id !== $u['uid']) {
+                            $target = getUserById($id);
+                            if ($target && ($target['role'] ?? '') === 'superuser' && $u['role'] !== 'superuser') continue;
+                            pdo()->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
+                        }
                     }
                 }
             }
@@ -388,6 +418,31 @@ switch ($action) {
             $rows = getRecords('logWa');
             usort($rows, fn($a, $b) => strcmp((string)($b['tanggal'] ?? ''), (string)($a['tanggal'] ?? '')));
             send(['ok' => true, 'data' => array_slice($rows, 0, 100)]);
+        }
+
+        if (isDemoMode()) {
+            if ($waOp === 'status') {
+                send(['ok' => true, 'status' => 200, 'data' => ['connected' => true, 'phone' => '6281200009999 (Simulasi Demo)'], 'detail' => '']);
+            }
+            if ($waOp === 'qr') {
+                err('Mode Demo: WhatsApp sudah tersambung dalam mode simulasi.', 409);
+            }
+            if ($waOp === 'send') {
+                $waBody = body();
+                $to = trim((string)($waBody['to'] ?? ''));
+                $message = trim((string)($waBody['message'] ?? ''));
+                if (!$waIsAdmin && !waAutoEnabled($waSettings)) err('WhatsApp Otomatis sedang nonaktif.', 409);
+                if (!$to || !$message) err('to & message required', 400);
+                putRecord('logWa', uid('wa'), [
+                    'to' => $to,
+                    'status' => 'Simulasi Demo',
+                    'detail' => 'Mode Demo: tidak dikirim ke WA sungguhan',
+                    'message' => $message,
+                    'tanggal' => nowISO(),
+                ]);
+                send(['ok' => true, 'status' => 200, 'simulated' => true, 'detail' => 'Simulasi pengiriman WhatsApp berhasil (Mode Demo).']);
+            }
+            send(['ok' => true, 'status' => 200, 'data' => ['ok' => true], 'detail' => 'Mode Demo (simulasi).']);
         }
 
         $waUrl = rtrim((string)($waSettings['waBridgeUrl'] ?? ''), '/');
@@ -456,6 +511,9 @@ switch ($action) {
         if (!in_array($waUser['role'] ?? '', ['admin', 'ustadz'], true)) {
             err('Method not allowed', 403);
         }
+        if (isDemoMode()) {
+            send(['ok' => true, 'simulated' => true, 'sent' => 0, 'detail' => 'Mode Demo: pengiriman rekap WA otomatis disimulasikan.']);
+        }
         NormalizedStore::ensureUpgrade();
         $waReminder = waJalankanReminder();
         send($waReminder);
@@ -479,6 +537,9 @@ switch ($action) {
         if (!featureEnabled(getSettings(), 'whatsapp')) err('Modul WhatsApp Otomatis belum diaktifkan.', 403);
         if (!in_array($waUser['role'] ?? '', ['admin', 'ustadz'], true)) {
             err('Method not allowed', 403);
+        }
+        if (isDemoMode()) {
+            send(['ok' => true, 'simulated' => true, 'detail' => 'Simulasi pengiriman tes rekap WA berhasil (Mode Demo).']);
         }
         NormalizedStore::ensureUpgrade();
         require_once __DIR__ . '/wa_service.php';
@@ -644,12 +705,16 @@ function getUserById($id) {
 /** Hanya superuser yang berhak mengubah features & masa aktif layanan. */
 function saveIncomingSettings(array $incoming, string $actorRole) {
     $current = getSettings();
-    if ($actorRole !== 'superuser') {
+    if ($actorRole !== 'superuser' || isDemoMode()) {
         $incoming['features'] = $current['features'] ?? defaultFeatures();
         $incoming['subscription'] = $current['subscription'] ?? defaultSubscription();
     } else {
         $incoming['features'] = normalizeFeatureFlags($incoming['features'] ?? ($current['features'] ?? []));
         $incoming['subscription'] = normalizeSubscription($incoming['subscription'] ?? ($current['subscription'] ?? []));
+    }
+    if (isDemoMode()) {
+        $incoming['waBridgeUrl'] = $current['waBridgeUrl'] ?? '';
+        $incoming['waBridgeKey'] = $current['waBridgeKey'] ?? '';
     }
     saveSettings(array_merge($current, $incoming));
 }
@@ -661,6 +726,10 @@ function upsertUserFromPayload(array $usr, string $actorRole) {
         if ($existing && ($existing['role'] ?? '') === 'superuser') return;
     }
     if ($existing) {
+        if (isDemoMode()) {
+            // Pada mode demo, pertahankan akun demo bawaan agar tidak terubah/terkunci oleh pengunjung.
+            return;
+        }
         $passSql = '';
         $params = [];
         if (!empty($usr['password']) && !preg_match('/^\$2[aby]\$/', $usr['password'])) {

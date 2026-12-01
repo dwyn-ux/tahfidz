@@ -17,6 +17,8 @@ const Auth = (() => {
             <div class="tagline" style="color:var(--text-soft);font-size:13.5px;margin:0">Sistem Informasi Pembelajaran Tahfidz Al-Qur'an</div>
           </div>
 
+          <div id="demo-quick-wrap"></div>
+
           <form id="login-form">
             <label class="field-label" style="font-size:12.5px;font-weight:600">Username / No. HP</label>
             <input class="clay-input" id="login-user" placeholder="Masukkan username atau no. HP" required autocomplete="username" />
@@ -36,19 +38,56 @@ const Auth = (() => {
         </div>
       </div>`;
 
+    const errBox = app.querySelector('#login-error');
+    const showErr = (msg) => {
+      errBox.textContent = msg;
+      errBox.style.display = 'block';
+    };
+
+    const enterDemoRole = async (role, btnEl = null) => {
+      errBox.style.display = 'none';
+      const origHtml = btnEl ? btnEl.innerHTML : '';
+      const allBtns = app.querySelectorAll('[data-demo-role]');
+      allBtns.forEach(b => { b.disabled = true; });
+      if (btnEl) btnEl.innerHTML = '<b>Memuat demo...</b>';
+      const res = await Store.demoLogin(role);
+      if (!res.ok) {
+        allBtns.forEach(b => { b.disabled = false; });
+        if (btnEl) btnEl.innerHTML = origHtml;
+        showErr(res.msg);
+        UI.toast(res.msg, 'error');
+        return;
+      }
+      try {
+        await Store.load();
+      } catch (err) {
+        allBtns.forEach(b => { b.disabled = false; });
+        if (btnEl) btnEl.innerHTML = origHtml;
+        const msg = 'Gagal memuat data demo: ' + (err.message || '');
+        showErr(msg);
+        UI.toast(msg, 'error');
+        return;
+      }
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('demo_role')) {
+        url.searchParams.delete('demo_role');
+        window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+      }
+      UI.toast('Masuk mode demo sebagai ' + role.toUpperCase(), 'success');
+      App.start({ dataLoaded: true });
+    };
+
     app.querySelector('#login-form').onsubmit = async (e) => {
       e.preventDefault();
       const u = app.querySelector('#login-user').value.trim();
       const p = app.querySelector('#login-pass').value;
-      const errBox = app.querySelector('#login-error');
       errBox.style.display = 'none';
       const btn = e.target.querySelector('button[type=submit]');
       btn.disabled = true; btn.textContent = 'Memverifikasi...';
       const res = await Store.login(u, p);
       btn.disabled = false; btn.textContent = 'Masuk ke Aplikasi';
       if (!res.ok) {
-        errBox.textContent = res.msg;
-        errBox.style.display = 'block';
+        showErr(res.msg);
         UI.toast(res.msg, 'error');
         return;
       }
@@ -56,8 +95,7 @@ const Auth = (() => {
         await Store.load();
       } catch (err) {
         const msg = 'Gagal memuat data: ' + (err.message || '');
-        errBox.textContent = msg;
-        errBox.style.display = 'block';
+        showErr(msg);
         UI.toast(msg, 'error');
         return;
       }
@@ -71,6 +109,40 @@ const Auth = (() => {
     const pwaInstallBtn = app.querySelector('#btn-login-install');
     if (pwaInstallBtn) pwaInstallBtn.onclick = () => PWA.promptInstall();
     if (typeof PWA !== 'undefined' && PWA.renderInstallButtons) PWA.renderInstallButtons();
+
+    if (typeof Store.loadDemoInfo === 'function') {
+      Store.loadDemoInfo().then(info => {
+        const wrap = document.getElementById('demo-quick-wrap');
+        if (!wrap || !info || !info.demoMode || !Array.isArray(info.roles) || !info.roles.length) return;
+        const safeWeb = info.webUrl && typeof UI.safeUrl === 'function' ? UI.safeUrl(info.webUrl) : '';
+        wrap.innerHTML = `
+          <div class="demo-quick-card">
+            <div class="demo-quick-head">
+              <span class="badge sm green">MODE DEMO</span>
+              <span>Masuk cepat 1 klik tanpa password</span>
+            </div>
+            <div class="demo-role-grid">
+              ${info.roles.map(r => `
+                <button type="button" class="demo-role-btn" data-demo-role="${UI.esc(r.role)}">
+                  <b>${UI.esc(r.label)}</b>
+                  <small>${UI.esc(r.desc)}</small>
+                </button>
+              `).join('')}
+            </div>
+            ${safeWeb ? `<div class="demo-quick-foot"><a href="${UI.esc(safeWeb)}" target="_blank" rel="noopener">Pilih Paket / Hubungi Admin →</a></div>` : ''}
+          </div>`;
+
+        wrap.querySelectorAll('[data-demo-role]').forEach(btn => {
+          btn.onclick = () => enterDemoRole(btn.dataset.demoRole, btn);
+        });
+
+        const reqRole = new URLSearchParams(window.location.search).get('demo_role');
+        if (reqRole && info.roles.some(r => r.role === reqRole)) {
+          const targetBtn = wrap.querySelector(`[data-demo-role="${reqRole}"]`);
+          enterDemoRole(reqRole, targetBtn);
+        }
+      });
+    }
   }
 
   return { renderLogin };

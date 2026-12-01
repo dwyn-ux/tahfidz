@@ -125,6 +125,28 @@ const Shared = (() => {
       </nav>
     ` : '';
 
+    const demoInfo = (typeof Store.getDemoInfo === 'function') ? Store.getDemoInfo() : { demoMode: false };
+    const demoRoles = [
+      { role: 'admin', label: 'Admin' },
+      { role: 'ustadz', label: 'Ustadz' },
+      { role: 'wali', label: 'Wali' },
+      { role: 'pengawas', label: 'Pengawas' }
+    ];
+    const safeDemoWeb = demoInfo && demoInfo.webUrl && typeof UI.safeUrl === 'function' ? UI.safeUrl(demoInfo.webUrl) : '';
+    const demoBannerHtml = (demoInfo && demoInfo.demoMode) ? `
+      <div class="demo-banner" id="demo-banner">
+        <div class="demo-banner-left">
+          <span class="badge sm green">MODE DEMO</span>
+          <span>Data contoh (direset berkala). Ganti peran:</span>
+          <div class="demo-switch-group">
+            ${demoRoles.map(dr => `
+              <button type="button" class="demo-switch-btn ${dr.role === role ? 'active' : ''}" data-demo-switch="${dr.role}" ${dr.role === role ? 'disabled' : ''}>${dr.label}</button>
+            `).join('')}
+          </div>
+        </div>
+        ${safeDemoWeb ? `<a href="${UI.esc(safeDemoWeb)}" target="_blank" rel="noopener" class="demo-cta-link">Pilih Paket / Daftar →</a>` : ''}
+      </div>` : '';
+
     document.getElementById('app').innerHTML = `
       <div class="app-shell">
         <div class="scrim" id="scrim"></div>
@@ -156,6 +178,7 @@ const Shared = (() => {
           </div>
         </aside>
         <main class="main">
+          ${demoBannerHtml}
           <div class="topbar">
             <div style="display:flex;align-items:center;gap:12px">
               <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Buka menu navigasi" aria-controls="sidebar" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg><span>Menu</span></button>
@@ -216,7 +239,37 @@ const Shared = (() => {
     // Ganti password tersedia untuk semua role lewat kotak user ini, supaya
     // tidak harus masuk halaman Profil untuk mengubahnya.
     const gantiPassBtn = document.getElementById('btn-ganti-pass');
-    if (gantiPassBtn) gantiPassBtn.onclick = () => gantiPassModal();
+    if (gantiPassBtn) {
+      gantiPassBtn.onclick = () => {
+        if (demoInfo && demoInfo.demoMode) {
+          UI.toast('Mode Demo: ubah sandi dinonaktifkan.', 'info');
+          return;
+        }
+        gantiPassModal();
+      };
+    }
+    document.querySelectorAll('[data-demo-switch]').forEach(btn => {
+      btn.onclick = async () => {
+        const nextRole = btn.dataset.demoSwitch;
+        if (!nextRole || nextRole === role) return;
+        btn.disabled = true;
+        btn.textContent = '...';
+        const res = await Store.demoLogin(nextRole);
+        if (!res.ok) {
+          UI.toast(res.msg || 'Gagal pindah peran demo', 'error');
+          btn.disabled = false;
+          return;
+        }
+        try {
+          await Store.load();
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          UI.toast('Beralih ke akun demo ' + nextRole.toUpperCase(), 'success');
+          App.start({ dataLoaded: true });
+        } catch (err) {
+          UI.toast('Gagal memuat data demo', 'error');
+        }
+      };
+    });
     const menuToggle = document.getElementById('menu-toggle');
     const sidebar = document.getElementById('sidebar');
     const scrim = document.getElementById('scrim');

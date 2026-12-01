@@ -245,6 +245,36 @@ const Store = (() => {
   function clearSession() { setToken(null); }
 
   /* ---------- Auth ---------- */
+  let demoInfo = { demoMode: false, webUrl: '', roles: [] };
+  let demoInfoLoaded = false;
+
+  async function loadDemoInfo(force = false) {
+    if (demoInfoLoaded && !force) return demoInfo;
+    try {
+      const data = await api('demo_info');
+      demoInfo = {
+        demoMode: Boolean(data && data.demoMode),
+        webUrl: (data && typeof data.webUrl === 'string') ? data.webUrl : '',
+        roles: (data && Array.isArray(data.roles)) ? data.roles : []
+      };
+    } catch (e) {
+      demoInfo = { demoMode: false, webUrl: '', roles: [] };
+    }
+    demoInfoLoaded = true;
+    return demoInfo;
+  }
+  function getDemoInfo() { return demoInfo; }
+
+  async function demoLogin(role) {
+    try {
+      const data = await api('demo_login', { method: 'POST', body: { role } });
+      setToken(data.token);
+      return { ok: true, user: data.user };
+    } catch (e) {
+      return { ok: false, msg: e.message || 'Login demo gagal.' };
+    }
+  }
+
   async function login(username, password) {
     try {
       const data = await api('login', { method: 'POST', body: { username, password } });
@@ -1839,6 +1869,7 @@ const Store = (() => {
     santri: () => (db.santri || []),
     getSettings: () => (db.settings || {}),
     DEFAULT_FEATURES, hasFeature,
+    loadDemoInfo, getDemoInfo, demoLogin,
     setToken, getToken, setSession: () => {}, getSession, clearSession, login, logout, changePassword,
     recalcHalaqah, findSantri, findWali, findUstadz, findUstadzByName, findHalaqahById, findHalaqahByName, ustadzIdsForHalaqah, ustadzNamesForHalaqah, halaqahHasUstadz, findHalaqahForUstadz,
     activeProgramsForSantri, enabledPrograms, halaqahForSantriProgram, halaqahForSantri, santriHasProgram, santriHasHalaqah, programsForSantriHalaqah, configureSantriPrograms, programSummaryForSantri, halaqahSummaryForSantri,
