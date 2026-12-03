@@ -501,6 +501,9 @@ const Admin = (() => {
               <button class="clay-btn ghost" data-go="admin_halaqah" style="justify-content:flex-start">
                 + Kelola Halaqah
               </button>
+              ${Store.hasFeature('raport') ? `<button class="clay-btn ghost" data-go="admin_ujian" style="justify-content:flex-start">
+                Penilaian &amp; Halaqah Ujian
+              </button>` : ''}
               ${hasSpp ? `<button class="clay-btn ghost" data-go="admin_spp" style="justify-content:flex-start">
                 Pembayaran SPP${sppOverdue ? ` <span class="badge danger sm" style="margin-left:auto">${sppOverdue} Jatuh Tempo</span>` : ''}
               </button>` : ''}

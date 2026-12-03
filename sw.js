@@ -2,7 +2,7 @@
    Tahfidzku — Service Worker (PWA & Offline & Notifications)
    ============================================================ */
 
-const CACHE_NAME = 'tahfidzku-cache-v18';
+const CACHE_NAME = 'tahfidzku-cache-v19';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -86,6 +86,20 @@ self.addEventListener('fetch', (event) => {
         }).catch(() => cached);
         return cached || fetched;
       })
+    );
+    return;
+  }
+
+  // HTML / navigation (index.html): Network-first so fresh ?v= asset tags load immediately after updates
+  if (req.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/')) {
+    event.respondWith(
+      fetch(req).then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+          const resClone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, resClone));
+        }
+        return networkResponse;
+      }).catch(() => caches.match(req))
     );
     return;
   }
