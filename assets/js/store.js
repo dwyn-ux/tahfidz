@@ -1861,6 +1861,24 @@ const Store = (() => {
     return halaqahUjianList().find(h => h.id === id) || null;
   }
 
+  function santriHasTahsinHalaqah(santri) {
+    if (!santri) return false;
+    if (santriHasProgram(santri, 'Tahsin')) return true;
+    return halaqahForSantri(santri).some(h => h && h.level === 'Tahsin');
+  }
+
+  function defaultUjianJenisForHalaqah(h) {
+    if (!h) return 'Semua';
+    const members = (db.santri || []).filter(s => s && s.status !== 'Nonaktif' && santriHasHalaqah(s, h));
+    const hasTahsin = h.level === 'Tahsin' || members.some(s => santriHasHalaqah(s, h, 'Tahsin'));
+    const hasTahfidz = (h.level === 'Ziyadah' || h.level === 'Mutqin')
+      || members.some(s => santriHasHalaqah(s, h, 'Ziyadah') || santriHasHalaqah(s, h, 'Mutqin'));
+    if (hasTahsin && hasTahfidz) return 'Semua';
+    if (hasTahsin) return 'Tahsin';
+    if (hasTahfidz) return 'Tahfidz';
+    return h.level === 'Tahsin' ? 'Tahsin' : 'Tahfidz';
+  }
+
   function ujianHalaqahs(opts = {}) {
     const mode = ujianMode();
     const ustadzId = opts && opts.ustadzId ? String(opts.ustadzId) : '';
@@ -1883,7 +1901,7 @@ const Store = (() => {
         id: h.id,
         nama: h.nama,
         namaArab: h.namaArab || '',
-        jenisUjian: 'Semua',
+        jenisUjian: defaultUjianJenisForHalaqah(h),
         ustadzIds: ustadzIdsForHalaqah(h),
         santriIds: (db.santri || []).filter(s => s && s.status !== 'Nonaktif' && santriHasHalaqah(s, h)).map(s => s.id),
         ruangan: h.ruangan || '',
@@ -1959,12 +1977,45 @@ const Store = (() => {
     };
   }
 
+  function santriCanHaveUjianTahsin(santri) {
+    if (!santri) return false;
+    if (santriHasTahsinHalaqah(santri)) return true;
+    return ujianMode() === 'khusus' && ujianHalaqahsForSantri(santri).some(hu => hu.jenisUjian === 'Tahsin');
+  }
+
+  function santriAllowUjianInHalaqah(santri, hu, jenis) {
+    if (!santri) return false;
+    const targetJenis = jenis === 'tahsin' ? 'Tahsin' : (jenis === 'tahfidz' ? 'Tahfidz' : 'Semua');
+    if (targetJenis === 'Tahfidz') {
+      return !hu || hu.jenisUjian === 'Semua' || hu.jenisUjian === 'Tahfidz';
+    }
+    if (targetJenis === 'Tahsin') {
+      if (!hu) return santriHasTahsinHalaqah(santri);
+      if (hu.jenisUjian === 'Tahfidz') return false;
+      if (hu.isReguler) {
+        const regHal = findHalaqahById(hu.id);
+        return hu.jenisUjian === 'Tahsin'
+          || (regHal && regHal.level === 'Tahsin')
+          || santriHasHalaqah(santri, hu.id, 'Tahsin');
+      }
+      // Halaqah ujian khusus: khusus Tahsin berlaku untuk pesertanya;
+      // jika jenisUjian === 'Semua', hanya santri yang masuk halaqah Tahsin.
+      return hu.jenisUjian === 'Tahsin' || santriHasTahsinHalaqah(santri);
+    }
+    return true;
+  }
+
   function canUstadzGradeUjian(ustadzId, santriId, jenis) {
     if (!ustadzId || !santriId) return false;
-    const targetJenis = jenis === 'tahsin' ? 'Tahsin' : (jenis === 'tahfidz' ? 'Tahfidz' : 'Semua');
-    return ujianHalaqahs({ ustadzId }).some(hu =>
-      hu.santriIds.includes(santriId) && (hu.jenisUjian === 'Semua' || targetJenis === 'Semua' || hu.jenisUjian === targetJenis)
-    );
+    const santri = findSantri(santriId);
+    if (!santri) return false;
+    return ujianHalaqahs({ ustadzId }).some(hu => {
+      if (!hu.santriIds.includes(santriId)) return false;
+      if (jenis === 'tahsin' || jenis === 'tahfidz') {
+        return santriAllowUjianInHalaqah(santri, hu, jenis);
+      }
+      return true;
+    });
   }
 
   function jurnalTalimForSantri(santri, dari, sampai) {
@@ -2002,7 +2053,7 @@ const Store = (() => {
     rekapKehadiranSantri, rekapKehadiranUstadz, tanggalRange, tambahHari, SESI_REKAP,
     sesiConfig, sesiList, sesiRangeLabel, defaultSesi,
     sppConfig, sppNominalFor, sppStatusSantri, subscriptionNotice, raportFor,
-    ujianMode, halaqahUjianList, findHalaqahUjian, ujianHalaqahs, ujianSantriForHalaqah, ujianUnassignedSantri, ujianHalaqahsForSantri, ujianNilaiFor, canUstadzGradeUjian,
+    ujianMode, halaqahUjianList, findHalaqahUjian, ujianHalaqahs, ujianSantriForHalaqah, ujianUnassignedSantri, ujianHalaqahsForSantri, ujianNilaiFor, canUstadzGradeUjian, santriHasTahsinHalaqah, defaultUjianJenisForHalaqah, santriCanHaveUjianTahsin, santriAllowUjianInHalaqah,
     addNotif, notifFor, clearNotifs, checkSetoranTerlewat
   };
 })();

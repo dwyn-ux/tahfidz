@@ -2677,9 +2677,11 @@ function exportLaporanExcel(filters) {
         const pengampuNames = teachers.map(u => u.nama).join(', ');
         return { k, idx, canEditItem, pengampuNames };
       });
+      const allowUjianTahsin = Store.santriCanHaveUjianTahsin ? Store.santriCanHaveUjianTahsin(s) : true;
+      const hasSavedUjianTahsin = !!(info.ujianTahsin && (info.ujianTahsin.nilai || info.ujianTahsin.materi || info.ujianTahsin.catatan));
       const ujianItems = [
-        Store.hasFeature('tahsin') || (info.ujianTahsin && (info.ujianTahsin.nilai || info.ujianTahsin.materi))
-          ? { key: 'tahsin', label: 'Nilai Ujian Tahsin', data: info.ujianTahsin, canEdit: !isUstadzUser || Store.canUstadzGradeUjian(myUstadzId, s.id, 'tahsin') }
+        (Store.hasFeature('tahsin') && allowUjianTahsin) || hasSavedUjianTahsin
+          ? { key: 'tahsin', label: 'Nilai Ujian Tahsin', data: info.ujianTahsin, canEdit: !isUstadzUser ? (allowUjianTahsin || hasSavedUjianTahsin) : (allowUjianTahsin && Store.canUstadzGradeUjian(myUstadzId, s.id, 'tahsin')) }
           : null,
         (Store.hasFeature('ziyadah') || Store.hasFeature('mutqin')) || (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi || info.ujianTahfidz.kesalahan))
           ? { key: 'tahfidz', label: 'Nilai Ujian Tahfidz', data: info.ujianTahfidz, canEdit: !isUstadzUser || Store.canUstadzGradeUjian(myUstadzId, s.id, 'tahfidz') }
@@ -4497,13 +4499,16 @@ function exportLaporanExcel(filters) {
           </div>` : ''}
         </div>`;
 
+      const showTahsinSec = showTahsin && (rowMeta.allowTahsin || tData.nilai || tData.materi || tData.catatan);
+      const showTahfidzSec = showTahfidz && (rowMeta.allowTahfidz || fData.nilai || fData.materi || fData.kesalahan || fData.catatan);
       const modal = UI.openModal({
         title: `Detail Nilai Ujian — ${s.nama}`,
         sub: `${state.tahunAjaran} · Semester ${state.semester}${rowMeta.halaqahUjian ? ' · ' + rowMeta.halaqahUjian.nama : ''}`,
         bodyHTML: `
           ${UI.field('Tanggal Ujian', `<input class="clay-input" type="date" id="uj-d-tgl" value="${UI.esc(tData.tanggal || fData.tanggal || state.tanggal)}" ${canEditGrades ? '' : 'disabled'}>`)}
-          ${showTahsin ? sectionHtml('tahsin', 'Nilai Ujian Tahsin', tData, 'Contoh: Jilid 4 / Tajwid & Makhraj', canEditTahsin) : ''}
-          ${showTahfidz ? sectionHtml('tahfidz', 'Nilai Ujian Tahfidz', fData, 'Contoh: Juz 30 (An-Naba - An-Nas)', canEditTahfidz) : ''}
+          ${showTahsinSec ? sectionHtml('tahsin', 'Nilai Ujian Tahsin', tData, 'Contoh: Jilid 4 / Tajwid & Makhraj', canEditTahsin) : ''}
+          ${showTahfidzSec ? sectionHtml('tahfidz', 'Nilai Ujian Tahfidz', fData, 'Contoh: Juz 30 (An-Naba - An-Nas)', canEditTahfidz) : ''}
+          ${(!showTahsinSec && !showTahfidzSec) ? '<div class="muted">Tidak ada komponen ujian aktif untuk santri ini.</div>' : ''}
         `,
         actions: [
           { label: 'Tutup', cls: 'ghost', onClick: (m, c) => c() },
@@ -4689,11 +4694,11 @@ function exportLaporanExcel(filters) {
             <div style="flex:1;min-width:140px">${UI.field('Tanggal Ujian', `<input class="clay-input" type="date" id="uj-tgl" value="${state.tanggal}">`)}</div>
           </div>
           ${canEditGrades && (showTahsin || showTahfidz) ? `
-          <div class="clay-card pad-sm" style="background:var(--bg);margin-top:10px">
+          <div class="clay-card pad-sm" id="uj-bulk-card" style="background:var(--bg);margin-top:10px">
             <div style="font-weight:600;font-size:12.5px;margin-bottom:6px">Terapkan Materi Ujian ke Semua Baris (Opsional)</div>
             <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
-              ${showTahsin ? `<div style="flex:1;min-width:190px"><input class="clay-input" id="uj-bulk-tahsin" placeholder="Materi Ujian Tahsin (mis. Jilid 4 / Tajwid)"></div>` : ''}
-              ${showTahfidz ? `<div style="flex:1;min-width:190px"><input class="clay-input" id="uj-bulk-tahfidz" placeholder="Materi Ujian Tahfidz (mis. Juz 30 / An-Naba - An-Nas)"></div>` : ''}
+              ${showTahsin ? `<div id="uj-bulk-tahsin-wrap" style="flex:1;min-width:190px"><input class="clay-input" id="uj-bulk-tahsin" placeholder="Materi Ujian Tahsin (mis. Jilid 4 / Tajwid)"></div>` : ''}
+              ${showTahfidz ? `<div id="uj-bulk-tahfidz-wrap" style="flex:1;min-width:190px"><input class="clay-input" id="uj-bulk-tahfidz" placeholder="Materi Ujian Tahfidz (mis. Juz 30 / An-Naba - An-Nas)"></div>` : ''}
               <button class="clay-btn sm secondary" type="button" id="uj-btn-apply-bulk">Terapkan ke Semua</button>
             </div>
           </div>` : ''}
@@ -4721,8 +4726,8 @@ function exportLaporanExcel(filters) {
         const addSantri = (s, hu) => {
           if (!s || s.status === 'Nonaktif') return;
           if (term && !s.nama.toLowerCase().includes(term) && !String(s.nis || '').toLowerCase().includes(term)) return;
-          const allowT = !hu || hu.jenisUjian === 'Semua' || hu.jenisUjian === 'Tahsin';
-          const allowF = !hu || hu.jenisUjian === 'Semua' || hu.jenisUjian === 'Tahfidz';
+          const allowT = Store.santriAllowUjianInHalaqah ? Store.santriAllowUjianInHalaqah(s, hu, 'tahsin') : (!hu || hu.jenisUjian === 'Semua' || hu.jenisUjian === 'Tahsin');
+          const allowF = Store.santriAllowUjianInHalaqah ? Store.santriAllowUjianInHalaqah(s, hu, 'tahfidz') : (!hu || hu.jenisUjian === 'Semua' || hu.jenisUjian === 'Tahfidz');
           if (rowMap.has(s.id)) {
             const prev = rowMap.get(s.id);
             prev.allowTahsin = prev.allowTahsin || allowT;
@@ -4753,19 +4758,28 @@ function exportLaporanExcel(filters) {
         return [...rowMap.values()].sort((a, b) => a.s.nama.localeCompare(b.s.nama, 'id'));
       };
 
+      const bulkCard = hostEl.querySelector('#uj-bulk-card');
+      const bulkTahsinWrap = hostEl.querySelector('#uj-bulk-tahsin-wrap');
+      const bulkTahfidzWrap = hostEl.querySelector('#uj-bulk-tahfidz-wrap');
+
       const paintTable = () => {
         currentRowMetas = computeRows();
         if (!showTahsin && !showTahfidz) {
+          if (bulkCard) bulkCard.style.display = 'none';
           tableHost.innerHTML = '<div class="clay-card"><div class="empty">Aktifkan minimal program Tahsin, Ziyadah, atau Mutqin untuk menilai ujian.</div></div>';
           return;
         }
         if (!currentRowMetas.length) {
+          if (bulkCard) bulkCard.style.display = 'none';
           tableHost.innerHTML = '<div class="clay-card"><div class="empty">Tidak ada santri pada filter Halaqah Ujian ini.</div></div>';
           return;
         }
         const selectedHu = halaqahs.find(h => h.id === state.halaqahId);
-        const colTahsin = showTahsin && (!selectedHu || selectedHu.jenisUjian !== 'Tahfidz');
-        const colTahfidz = showTahfidz && (!selectedHu || selectedHu.jenisUjian !== 'Tahsin');
+        const colTahsin = showTahsin && (!selectedHu || selectedHu.jenisUjian !== 'Tahfidz') && currentRowMetas.some(rm => rm.allowTahsin);
+        const colTahfidz = showTahfidz && (!selectedHu || selectedHu.jenisUjian !== 'Tahsin') && currentRowMetas.some(rm => rm.allowTahfidz);
+        if (bulkCard) bulkCard.style.display = (colTahsin || colTahfidz) ? '' : 'none';
+        if (bulkTahsinWrap) bulkTahsinWrap.style.display = colTahsin ? '' : 'none';
+        if (bulkTahfidzWrap) bulkTahfidzWrap.style.display = colTahfidz ? '' : 'none';
 
         const rowsHtml = currentRowMetas.map((rm, idx) => {
           const vals = Store.ujianNilaiFor(rm.s.id, state.tahunAjaran, state.semester);
@@ -4796,7 +4810,7 @@ function exportLaporanExcel(filters) {
                 </div>
                 <input class="clay-input" data-uj-row="${idx}" data-uj-field="tahsin-materi" value="${UI.esc(tVal ? tVal.materi : '')}" placeholder="Materi ujian tahsin..." ${canEditGrades ? '' : 'disabled'} style="font-size:12px">
                 ${tVal && tVal.pengujiNama ? `<div class="muted" style="font-size:10.5px;margin-top:3px">Penguji: ${UI.esc(tVal.pengujiNama)}</div>` : ''}
-              ` : '<span class="muted" style="font-size:12px">Halaqah khusus Tahfidz</span>'}
+              ` : '<span class="muted" style="font-size:12px">Bukan halaqah Tahsin</span>'}
             </td>` : ''}
             ${colTahfidz ? `<td>
               ${rm.allowTahfidz ? `
@@ -4930,9 +4944,12 @@ function exportLaporanExcel(filters) {
       if (mode === 'halaqah') {
         const regRows = regularHalaqahs.map((h, i) => {
           const cnt = (curDb.santri || []).filter(s => s && s.status !== 'Nonaktif' && Store.santriHasHalaqah(s, h)).length;
+          const jenis = Store.defaultUjianJenisForHalaqah ? Store.defaultUjianJenisForHalaqah(h) : 'Semua';
+          const jenisBadge = jenis === 'Tahsin' ? 'blue' : jenis === 'Tahfidz' ? 'green' : 'purple';
+          const jenisLabel = jenis === 'Semua' ? 'Tahsin & Tahfidz' : 'Ujian ' + jenis;
           return `<tr>
             <td class="center">${i + 1}</td>
-            <td><b>${UI.esc(h.nama)}</b></td>
+            <td><b>${UI.esc(h.nama)}</b> <span class="badge ${jenisBadge} sm">${jenisLabel}</span></td>
             <td>${UI.esc(Store.ustadzNamesForHalaqah(h).join(', ') || '-')}</td>
             <td class="center"><span class="badge blue sm">${cnt} santri</span></td>
             <td class="center"><button class="clay-btn sm primary" type="button" data-uj-grade-hal="${UI.esc(h.id)}">Input Nilai Ujian</button></td>
@@ -5048,7 +5065,7 @@ function exportLaporanExcel(filters) {
               id: Store.uid('hu'),
               nama: 'Ujian ' + h.nama,
               namaArab: h.namaArab || '',
-              jenisUjian: 'Semua',
+              jenisUjian: Store.defaultUjianJenisForHalaqah ? Store.defaultUjianJenisForHalaqah(h) : 'Semua',
               ustadzIds: Store.ustadzIdsForHalaqah(h),
               santriIds: (curDb.santri || []).filter(s => s && s.status !== 'Nonaktif' && Store.santriHasHalaqah(s, h)).map(s => s.id),
               ruangan: h.ruangan || '',
