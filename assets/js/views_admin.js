@@ -137,6 +137,7 @@ const Admin = (() => {
         { view: 'admin_absensi_ustadz', feature: 'presensi', label: 'Absensi Ustadz', icon: Shared.icon('presensi'), active: active === 'admin_absensi_ustadz' },
         { view: 'admin_laporan', feature: 'laporanPdf', label: 'Laporan Capaian', icon: Shared.icon('laporan'), active: active === 'admin_laporan' },
         { view: 'admin_laporan_murojaah', feature: 'murojaah', label: 'Laporan Murojaah', icon: Shared.icon('award'), active: active === 'admin_laporan_murojaah' },
+        { view: 'admin_ujian', feature: 'raport', label: 'Nilai Ujian', icon: Shared.icon('award'), active: active === 'admin_ujian' },
         { view: 'admin_raport', feature: 'raport', label: 'Raport Santri', icon: Shared.icon('award'), active: active === 'admin_raport' },
         { view: 'admin_riwayat', label: 'Riwayat Setoran', icon: Shared.icon('riwayat'), active: active === 'admin_riwayat' },
         { group: 'Lainnya' },
@@ -157,6 +158,7 @@ const Admin = (() => {
       { view: 'admin_absensi_ustadz', feature: 'presensi', label: 'Absensi Ustadz', icon: Shared.icon('presensi'), active: active === 'admin_absensi_ustadz' },
       { view: 'admin_spp', feature: 'spp', label: 'Pembayaran SPP', icon: Shared.icon('award'), active: active === 'admin_spp' },
       { view: 'admin_talim', feature: 'talim', label: 'Kajian', icon: Shared.icon('book'), active: active === 'admin_talim' },
+      { view: 'admin_ujian', feature: 'raport', label: 'Penilaian Ujian', icon: Shared.icon('award'), active: active === 'admin_ujian' },
       { view: 'admin_libur', feature: 'presensi', label: 'Kalender Libur', icon: Shared.icon('calendar'), active: active === 'admin_libur' },
       { group: 'Laporan & Rekap' },
       { view: 'admin_rekap_setoran', feature: 'rekapSetoran', label: 'Rekap Setoran', icon: Shared.icon('setoran'), active: active === 'admin_rekap_setoran' },
@@ -2396,13 +2398,18 @@ const Admin = (() => {
       .sort((a, b) => a.nama.localeCompare(b.nama, 'id')))).join('');
     const withoutHalaqah = db.santri.filter(s => !Store.halaqahForSantri(s).length).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
     document.getElementById('view-content').innerHTML = `
-      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:16px">
+      <div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px">
       <div class="muted" style="font-size:13px">Penempatan dan jenis setoran disimpan terpisah. Santri Ziyadah boleh ditempatkan di halaqah Mutqin dan tetap setoran Ziyadah.</div>
-        <button class="clay-btn primary" id="btn-add">+ Tambah Halaqah</button>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          ${Store.hasFeature('raport') ? '<button class="clay-btn secondary" id="btn-halaqah-ujian" type="button">Atur Halaqah Ujian</button>' : ''}
+          <button class="clay-btn primary" id="btn-add">+ Tambah Halaqah</button>
+        </div>
       </div>
       ${groups || '<div class="empty">Belum ada halaqah.</div>'}
       ${withoutHalaqah.length ? group('Belum Ditentukan Halaqah', null, withoutHalaqah) : ''}`;
     document.getElementById('btn-add').onclick = () => halaqahForm();
+    const huBtn = document.getElementById('btn-halaqah-ujian');
+    if (huBtn) huBtn.onclick = () => App.navigate('admin_ujian', { initialTab: 'halaqah' });
     document.querySelectorAll('[data-raport-halaqah]').forEach(b => b.onclick = () => App.navigate('admin_raport', { halaqahId: b.dataset.raportHalaqah }));
     document.querySelectorAll('[data-edit-halaqah]').forEach(b => b.onclick = () => halaqahForm(b.dataset.editHalaqah));
     document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
@@ -2735,6 +2742,21 @@ const Admin = (() => {
       halaqahId: opts?.halaqahId || '',
       ustadzId: opts?.ustadzId || '',
       santriList: Store.get().santri || []
+    });
+  }
+
+  /* ---------------- Penilaian & Halaqah Ujian ---------------- */
+  function ujian(opts) {
+    const session = Store.getSession();
+    const isPengawas = !!(session && session.role === 'pengawas');
+    Shared.shell('admin', nav('admin_ujian'), '');
+    Shared.setHeader('Penilaian & Halaqah Ujian', 'Atur halaqah ujian dan input nilai ujian Tahsin & Tahfidz untuk Raport');
+    Shared.renderPenilaianUjianPage(document.getElementById('view-content'), {
+      canManageHalaqah: !isPengawas,
+      canEditGrades: !isPengawas,
+      isUstadzScope: false,
+      initialTab: opts?.initialTab || 'nilai',
+      initialHalaqahId: opts?.halaqahId || ''
     });
   }
 
@@ -6178,5 +6200,5 @@ const Admin = (() => {
     renderSpp();
   }
 
-  return { nav, dashboard, liveMonitor, santri, ustadz, halaqah, master, absensiUstadz, riwayat, laporan, laporanMurojaah, raport, rekapKehadiran, rekapSetoran, notif, talim, adminLibur, spp, settings, superuserPanel, importSantriDialog };
+  return { nav, dashboard, liveMonitor, santri, ustadz, halaqah, master, absensiUstadz, riwayat, laporan, laporanMurojaah, raport, ujian, rekapKehadiran, rekapSetoran, notif, talim, adminLibur, spp, settings, superuserPanel, importSantriDialog };
 })();

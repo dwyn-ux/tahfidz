@@ -14,6 +14,7 @@ const Ustadz = (() => {
       { view: 'ustadz_absensi', feature: 'presensi', label: 'Absensi Santri', icon: Shared.icon('presensi'), active: active === 'ustadz_absensi' },
       { view: 'ustadz_pembelajaran', label: 'Setoran & Hafalan', icon: Shared.icon('setoran'), active: active === 'ustadz_pembelajaran' },
       { view: 'ustadz_talim', feature: 'talim', label: 'Kajian', icon: Shared.icon('book'), active: active === 'ustadz_talim' },
+      { view: 'ustadz_ujian', feature: 'raport', label: 'Penilaian Ujian', icon: Shared.icon('award'), active: active === 'ustadz_ujian' },
       { group: 'Laporan & Rekap' },
       { view: 'ustadz_rekap_setoran', feature: 'rekapSetoran', label: 'Rekap Setoran', icon: Shared.icon('setoran'), active: active === 'ustadz_rekap_setoran' },
       { view: 'ustadz_laporan', feature: 'laporanPdf', label: 'Laporan Capaian', icon: Shared.icon('laporan'), active: active === 'ustadz_laporan' },
@@ -202,6 +203,7 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
           <div class="row mb">
             ${hasPresensi ? `<button class="clay-btn primary" data-go="ustadz_absensi">Buka Absensi Sesi ${UI.esc(sesiAktif)}</button>` : ''}
             <button class="clay-btn secondary" data-go="ustadz_pembelajaran">Setoran &amp; Hafalan</button>
+            ${Store.hasFeature('raport') ? '<button class="clay-btn ghost" data-go="ustadz_ujian">Penilaian Ujian</button>' : ''}
             ${Store.hasFeature('raport') ? '<button class="clay-btn ghost" data-go="ustadz_raport">Raport Halaqah</button>' : ''}
             ${(selfUstadz && hasPresensi) ? `<button class="clay-btn ghost" id="btn-dashboard-liburkan" style="color:#6d28d9;border-color:#ddd6fe">Liburkan Halaqah</button>` : ''}
           </div>
@@ -3017,6 +3019,21 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
     });
   }
 
+  /* ---------------- Penilaian Ujian Tahsin & Tahfidz ---------------- */
+  function ujian(opts) {
+    const c = ctx(); _scope = c.scope;
+    const session = Store.getSession();
+    Shared.shell(c.role, nav('ustadz_ujian'), '');
+    Shared.setHeader('Penilaian Ujian', 'Input nilai ujian Tahsin & Tahfidz sesuai halaqah ujian untuk Raport Santri');
+    Shared.renderPenilaianUjianPage(document.getElementById('view-content'), {
+      canManageHalaqah: _scope === 'all',
+      canEditGrades: true,
+      isUstadzScope: _scope !== 'all',
+      ustadzId: _scope !== 'all' ? (session?.refId || '') : '',
+      initialHalaqahId: opts?.halaqahId || ''
+    });
+  }
+
   /* ---------------- Notifikasi ---------------- */
   function notif() {
     const c = ctx(); _scope = c.scope;
@@ -3034,5 +3051,5 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
     };
   }
 
-  return { nav, dashboard, absensi, talim, talimNilaiModal, pembelajaran, riwayat, rekapSetoran, laporan, laporanMurojaah, raport, notif, sesiSaatIni, formatPesanSetoranWA, bayarSetoran, umumInput, murojaahForm };
+  return { nav, dashboard, absensi, talim, talimNilaiModal, pembelajaran, riwayat, rekapSetoran, laporan, laporanMurojaah, raport, ujian, notif, sesiSaatIni, formatPesanSetoranWA, bayarSetoran, umumInput, murojaahForm };
 })();

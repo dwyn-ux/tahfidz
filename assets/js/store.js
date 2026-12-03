@@ -178,6 +178,7 @@ const Store = (() => {
         namaLembaga: 'Rumah Tahfidz Al-Hikmah', namaLembagaArab: '', alamat: 'Jl. Pendidikan No. 10, Jakarta', alamatArab: '',
         kota: '', kotaArab: '', jabatanPimpinan: 'Mudir / Kepala Lembaga', jabatanPimpinanArab: '', namaPimpinan: '', namaPimpinanArab: '', raportModel: 'model1', raportPaper: 'A4', raportMargin: { top: 10, right: 10, bottom: 10, left: 10 },
         laporanSertakanKehadiran: true, raportSertakanKehadiran: true,
+        ujianMode: 'halaqah', halaqahUjian: [],
         tahunAjaran: '2025/2026', semester: 'Ganjil',
         standarPenilaian: 'A (90-100), B (80-89), C (70-79), D (<70)',
         jamBelajar: '07:00 - 09:00', sesiHalaqah: DEFAULT_SESI_HALAQAH.map(x => Object.assign({}, x)), tema: 'Claymorphism',
@@ -969,7 +970,33 @@ const Store = (() => {
     const normBool = (val, def = true) => (val === undefined || val === null ? def : (val === true || val === 1 || val === '1' || val === 'true'));
     settings.laporanSertakanKehadiran = normBool(settings.laporanSertakanKehadiran, true);
     settings.raportSertakanKehadiran = normBool(settings.raportSertakanKehadiran, true);
+    settings.ujianMode = settings.ujianMode === 'khusus' ? 'khusus' : 'halaqah';
+    settings.halaqahUjian = normalizeHalaqahUjian(settings.halaqahUjian);
     return settings;
+  }
+
+  function normalizeHalaqahUjian(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    return raw.filter(item => item && item.id && item.nama).map(item => {
+      const id = String(item.id).trim();
+      const nama = String(item.nama).trim();
+      if (!id || !nama || seen.has(id)) return null;
+      seen.add(id);
+      const jenisUjian = ['Semua', 'Tahsin', 'Tahfidz'].includes(item.jenisUjian) ? item.jenisUjian : 'Semua';
+      const ustadzIds = [...new Set((Array.isArray(item.ustadzIds) ? item.ustadzIds : []).map(String).filter(Boolean))];
+      const santriIds = [...new Set((Array.isArray(item.santriIds) ? item.santriIds : []).map(String).filter(Boolean))];
+      return {
+        id,
+        nama,
+        namaArab: String(item.namaArab || '').trim(),
+        jenisUjian,
+        ustadzIds,
+        santriIds,
+        ruangan: String(item.ruangan || '').trim(),
+        jadwal: String(item.jadwal || '').trim()
+      };
+    }).filter(Boolean);
   }
 
   function sppConfig() {
@@ -1849,6 +1876,127 @@ const Store = (() => {
       .sort((a, b) => (b._created || 0) - (a._created || 0))[0] || null;
   }
 
+  function ujianMode() {
+    normalizeSettings();
+    return db.settings.ujianMode === 'khusus' ? 'khusus' : 'halaqah';
+  }
+
+  function halaqahUjianList() {
+    normalizeSettings();
+    return db.settings.halaqahUjian || [];
+  }
+
+  function findHalaqahUjian(id) {
+    if (!id) return null;
+    return halaqahUjianList().find(h => h.id === id) || null;
+  }
+
+  function ujianHalaqahs(opts = {}) {
+    const mode = ujianMode();
+    const ustadzId = opts && opts.ustadzId ? String(opts.ustadzId) : '';
+    const activeSantriIds = new Set((db.santri || []).filter(s => s && s.status !== 'Nonaktif').map(s => s.id));
+    let list;
+    if (mode === 'khusus') {
+      list = halaqahUjianList().map(hu => ({
+        id: hu.id,
+        nama: hu.nama,
+        namaArab: hu.namaArab || '',
+        jenisUjian: hu.jenisUjian || 'Semua',
+        ustadzIds: (hu.ustadzIds || []).filter(id => !!findUstadz(id)),
+        santriIds: (hu.santriIds || []).filter(id => activeSantriIds.has(id)),
+        ruangan: hu.ruangan || '',
+        jadwal: hu.jadwal || '',
+        isReguler: false
+      }));
+    } else {
+      list = (db.halaqah || []).map(h => ({
+        id: h.id,
+        nama: h.nama,
+        namaArab: h.namaArab || '',
+        jenisUjian: 'Semua',
+        ustadzIds: ustadzIdsForHalaqah(h),
+        santriIds: (db.santri || []).filter(s => s && s.status !== 'Nonaktif' && santriHasHalaqah(s, h)).map(s => s.id),
+        ruangan: h.ruangan || '',
+        jadwal: [h.hari, h.jam].filter(Boolean).join(' · '),
+        isReguler: true
+      }));
+    }
+    if (ustadzId) {
+      const u = findUstadz(ustadzId);
+      list = list.filter(item => item.ustadzIds.includes(ustadzId) || (item.isReguler && u && halaqahHasUstadz(findHalaqahById(item.id), u)));
+    }
+    return list;
+  }
+
+  function ujianSantriForHalaqah(hu) {
+    if (!hu) return [];
+    const idSet = new Set(hu.santriIds || []);
+    return (db.santri || [])
+      .filter(s => s && s.status !== 'Nonaktif' && idSet.has(s.id))
+      .slice()
+      .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  }
+
+  function ujianUnassignedSantri() {
+    if (ujianMode() !== 'khusus') return [];
+    const assigned = new Set();
+    halaqahUjianList().forEach(hu => (hu.santriIds || []).forEach(id => assigned.add(id)));
+    return (db.santri || [])
+      .filter(s => s && s.status !== 'Nonaktif' && !assigned.has(s.id))
+      .slice()
+      .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  }
+
+  function ujianHalaqahsForSantri(santri) {
+    if (!santri) return [];
+    return ujianHalaqahs().filter(hu => hu.santriIds.includes(santri.id));
+  }
+
+  function normalizeUjianEntry(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const num = Number(raw.nilai);
+    const nilai = (raw.nilai !== '' && raw.nilai !== null && raw.nilai !== undefined && Number.isFinite(num) && num > 0)
+      ? Math.max(0, Math.min(100, Math.round(num)))
+      : 0;
+    const materi = String(raw.materi || '').trim();
+    const materiArab = String(raw.materiArab || '').trim();
+    const kesalahan = String(raw.kesalahan || '').trim();
+    const kesalahanArab = String(raw.kesalahanArab || '').trim();
+    const catatan = String(raw.catatan || '').trim();
+    if (!nilai && !materi && !materiArab && !kesalahan && !kesalahanArab && !catatan) return null;
+    return {
+      nilai,
+      materi,
+      materiArab,
+      kesalahan,
+      kesalahanArab,
+      catatan,
+      pengujiId: String(raw.pengujiId || ''),
+      pengujiNama: String(raw.pengujiNama || ''),
+      halaqahUjianId: String(raw.halaqahUjianId || ''),
+      halaqahUjianNama: String(raw.halaqahUjianNama || ''),
+      tanggal: String(raw.tanggal || ''),
+      updatedAt: Number(raw.updatedAt) || 0
+    };
+  }
+
+  function ujianNilaiFor(santriId, tahunAjaran, semester) {
+    const rp = raportFor(santriId, tahunAjaran, semester);
+    const nu = (rp && rp.nilaiUjian && typeof rp.nilaiUjian === 'object') ? rp.nilaiUjian : {};
+    return {
+      tahsin: normalizeUjianEntry(nu.tahsin),
+      tahfidz: normalizeUjianEntry(nu.tahfidz)
+    };
+  }
+
+  function canUstadzGradeUjian(ustadzId, santriId, jenis) {
+    if (!ustadzId || !santriId) return false;
+    const targetJenis = jenis === 'tahsin' ? 'Tahsin' : (jenis === 'tahfidz' ? 'Tahfidz' : 'Semua');
+    return ujianHalaqahs({ ustadzId }).some(hu =>
+      hu.santriIds.includes(santriId) && (hu.jenisUjian === 'Semua' || targetJenis === 'Semua' || hu.jenisUjian === targetJenis)
+    );
+  }
+
   function jurnalTalimForSantri(santri, dari, sampai) {
     if (!santri) return [];
     const key = talimClassKey(tingkatForSantri(santri), kelasForSantri(santri));
@@ -1885,6 +2033,7 @@ const Store = (() => {
     rekapKehadiranSantri, rekapKehadiranUstadz, tanggalRange, tambahHari, SESI_REKAP,
     sesiConfig, sesiList, sesiRangeLabel, defaultSesi,
     sppConfig, sppNominalFor, sppStatusSantri, subscriptionNotice, raportFor,
+    ujianMode, halaqahUjianList, findHalaqahUjian, ujianHalaqahs, ujianSantriForHalaqah, ujianUnassignedSantri, ujianHalaqahsForSantri, ujianNilaiFor, canUstadzGradeUjian,
     addNotif, notifFor, clearNotifs, checkSetoranTerlewat
   };
 })();
