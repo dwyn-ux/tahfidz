@@ -4810,7 +4810,7 @@ function exportLaporanExcel(filters) {
                 </div>
                 <input class="clay-input" data-uj-row="${idx}" data-uj-field="tahsin-materi" value="${UI.esc(tVal ? tVal.materi : '')}" placeholder="Materi ujian tahsin..." ${canEditGrades ? '' : 'disabled'} style="font-size:12px">
                 ${tVal && tVal.pengujiNama ? `<div class="muted" style="font-size:10.5px;margin-top:3px">Penguji: ${UI.esc(tVal.pengujiNama)}</div>` : ''}
-              ` : '<span class="muted" style="font-size:12px">Bukan halaqah Tahsin</span>'}
+              ` : '<span class="muted" style="font-size:12px">Tidak ikut Tahsin</span>'}
             </td>` : ''}
             ${colTahfidz ? `<td>
               ${rm.allowTahfidz ? `
