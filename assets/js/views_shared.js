@@ -1681,6 +1681,7 @@ function exportLaporanExcel(filters) {
       ? Store.rekapKehadiranSantri(s.id, dari, absSampai, Store.TALIM_SESI_ALIASES).total
       : null;
     const saved = Store.raportFor(s.id, state.tahunAjaran, state.semester);
+    const ujianNilai = Store.ujianNilaiFor(s.id, state.tahunAjaran, state.semester);
     const savedKajian = (saved && saved.nilaiKajian && typeof saved.nilaiKajian === 'object') ? saved.nilaiKajian : {};
     const kajianByMapel = new Map();
     talimJournals.forEach(j => {
@@ -1753,6 +1754,8 @@ function exportLaporanExcel(filters) {
     if (Store.hasFeature('ziyadah') && avg(ziyadahList)) scoredPrograms.push(avg(ziyadahList));
     if (Store.hasFeature('mutqin') && avg(mutqinList)) scoredPrograms.push(avg(mutqinList));
     if (Store.hasFeature('murojaah') && murojaahStats && murojaahStats.nilaiRata) scoredPrograms.push(murojaahStats.nilaiRata);
+    if (ujianNilai.tahsin && ujianNilai.tahsin.nilai > 0) scoredPrograms.push(ujianNilai.tahsin.nilai);
+    if (ujianNilai.tahfidz && ujianNilai.tahfidz.nilai > 0) scoredPrograms.push(ujianNilai.tahfidz.nilai);
     kajianItems.forEach(k => { if (k.nilai > 0) scoredPrograms.push(k.nilai); });
     const avgNilai = scoredPrograms.length
       ? Math.round(scoredPrograms.reduce((sum, v) => sum + v, 0) / scoredPrograms.length)
@@ -1782,6 +1785,8 @@ function exportLaporanExcel(filters) {
       mutqinPages: mutqinList.reduce((sum, m) => sum + (Number(m.totalHafalan) || 0), 0),
       murojaahStats,
       talimJournals, talimAbsen, kajianItems,
+      ujianTahsin: ujianNilai.tahsin,
+      ujianTahfidz: ujianNilai.tahfidz,
       totalH, juzLabel,
       avgNilai,
       predikat: raportPredikat(avgNilai),
@@ -1913,6 +1918,37 @@ function exportLaporanExcel(filters) {
         predAr: mAvg ? raportPredikat(mAvg, 'model3') : ''
       });
     }
+    const formatUjianSub = (u) => {
+      const parts = [];
+      if (u.kesalahan) parts.push(`Kesalahan: ${u.kesalahan}`);
+      if (u.pengujiNama) parts.push(`Penguji: ${u.pengujiNama}`);
+      if (u.catatan) parts.push(u.catatan);
+      return parts.join(' · ');
+    };
+    const pushUjianRow = (u, idName, arName, defaultCap, defaultCapAr) => {
+      if (!u || (!u.nilai && !u.materi && !u.kesalahan)) return;
+      const val = u.nilai || 0;
+      const cap = u.materi || (u.halaqahUjianNama ? `Ujian Akhir · ${u.halaqahUjianNama}` : defaultCap);
+      const capAr = u.materiArab || (u.materi ? u.materi : defaultCapAr);
+      const arSubParts = [];
+      if (u.kesalahanArab || u.kesalahan) arSubParts.push(`الأخطاء: ${u.kesalahanArab || u.kesalahan}`);
+      if (u.pengujiNama) arSubParts.push(`المختبر: ${u.pengujiNama}`);
+      progRows.push({
+        idName,
+        arName,
+        idCap: cap,
+        arCap: capAr,
+        idSub: formatUjianSub(u),
+        arSub: arSubParts.join(' · '),
+        nilai: val,
+        nilaiAr: val ? toArabicDigits(val) : '',
+        pred: raportPredikat(val, model),
+        predId: raportPredikat(val, 'model1'),
+        predAr: val ? raportPredikat(val, 'model3') : ''
+      });
+    };
+    pushUjianRow(info.ujianTahsin, 'Nilai Ujian Tahsin', 'درجة اختبار التحسين', 'Ujian Akhir Tahsin', 'اختبار التحسين');
+    pushUjianRow(info.ujianTahfidz, 'Nilai Ujian Tahfidz', 'درجة اختبار التحفيظ', 'Ujian Akhir Tahfidz', 'اختبار التحفيظ');
     if (Store.hasFeature('talim')) {
       if (info.kajianItems.length) {
         info.kajianItems.forEach(k => {
@@ -2587,6 +2623,7 @@ function exportLaporanExcel(filters) {
         ${!isWali ? `<div class="rp-action-bar">
           <div style="flex:1;min-width:220px"><input class="clay-input" id="rp-cari" type="search" placeholder="Cari nama atau NIS santri..." autocomplete="off"></div>
           <div class="row center" style="gap:8px;flex-wrap:wrap">
+            ${canEdit ? `<button class="clay-btn ghost" type="button" id="rp-go-ujian">Input Nilai Ujian</button>` : ''}
             <button class="clay-btn secondary" type="button" id="rp-download-zip">⬇ Unduh JPG (ZIP)</button>
             <button class="clay-btn primary" type="button" id="rp-print-all">Cetak / PDF Semua</button>
           </div>
@@ -2611,6 +2648,10 @@ function exportLaporanExcel(filters) {
     const bodyEl = container.querySelector('#rp-body');
     const printAllBtn = container.querySelector('#rp-print-all');
     const zipAllBtn = container.querySelector('#rp-download-zip');
+    const goUjianBtn = container.querySelector('#rp-go-ujian');
+    if (goUjianBtn) {
+      goUjianBtn.onclick = () => App.navigate(opt.isUstadzScope ? 'ustadz_ujian' : 'admin_ujian');
+    }
 
     function filteredSantri() {
       const term = state.cari.trim().toLowerCase();
@@ -2636,6 +2677,54 @@ function exportLaporanExcel(filters) {
         const pengampuNames = teachers.map(u => u.nama).join(', ');
         return { k, idx, canEditItem, pengampuNames };
       });
+      const ujianItems = [
+        Store.hasFeature('tahsin') || (info.ujianTahsin && (info.ujianTahsin.nilai || info.ujianTahsin.materi))
+          ? { key: 'tahsin', label: 'Nilai Ujian Tahsin', data: info.ujianTahsin, canEdit: !isUstadzUser || Store.canUstadzGradeUjian(myUstadzId, s.id, 'tahsin') }
+          : null,
+        (Store.hasFeature('ziyadah') || Store.hasFeature('mutqin')) || (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi || info.ujianTahfidz.kesalahan))
+          ? { key: 'tahfidz', label: 'Nilai Ujian Tahfidz', data: info.ujianTahfidz, canEdit: !isUstadzUser || Store.canUstadzGradeUjian(myUstadzId, s.id, 'tahfidz') }
+          : null
+      ].filter(Boolean);
+      const ujianEditorHtml = ujianItems.length ? `
+        <div style="border-top:1px solid var(--border);margin:12px 0;padding-top:10px">
+          <div style="font-weight:700;font-size:13px;margin-bottom:4px">Nilai Ujian Tahsin &amp; Tahfidz</div>
+          <div class="muted" style="font-size:11.5px;margin-bottom:8px">Opsional. Dapat juga diisi massal per halaqah ujian melalui menu <b>Penilaian Ujian</b>.</div>
+          ${ujianItems.map(it => {
+            const d = it.data || {};
+            return `<div class="clay-card pad-sm" style="background:var(--bg);margin-bottom:8px">
+              <div class="row center" style="justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+                <div style="font-weight:600;font-size:13px">${UI.esc(it.label)}</div>
+                ${d.pengujiNama ? `<span class="badge ${it.canEdit ? 'green' : 'gray'} sm">Penguji: ${UI.esc(d.pengujiNama)}${d.halaqahUjianNama ? ' · ' + UI.esc(d.halaqahUjianNama) : ''}</span>` : ''}
+              </div>
+              ${it.canEdit ? `<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+                <div style="flex:2;min-width:170px">
+                  <label class="field-label" style="font-size:11.5px">Materi / Juz Diujikan</label>
+                  <input class="clay-input" data-ujian-materi="${it.key}" value="${UI.esc(d.materi || '')}" placeholder="${it.key === 'tahsin' ? 'Contoh: Jilid 4 / Tajwid Mad' : 'Contoh: Juz 30 (An-Naba - An-Nas)'}">
+                </div>
+                <div style="flex:2;min-width:150px">
+                  <label class="field-label" style="font-size:11.5px">Materi (Arab — Opsional)</label>
+                  <input class="clay-input" dir="rtl" data-ujian-materi-arab="${it.key}" value="${UI.esc(d.materiArab || '')}" placeholder="مادة الاختبار (اختياري)">
+                </div>
+                <div style="flex:1;min-width:90px">
+                  <label class="field-label" style="font-size:11.5px">Nilai (0–100)</label>
+                  <input class="clay-input" type="number" min="0" max="100" data-ujian-nilai="${it.key}" value="${d.nilai || ''}" placeholder="90">
+                </div>
+              </div>
+              ${it.key === 'tahfidz' ? `<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+                <div style="flex:1;min-width:200px">
+                  <label class="field-label" style="font-size:11.5px">Kesalahan Ujian Tahfidz (Tertulis)</label>
+                  <textarea class="clay-textarea" rows="2" data-ujian-kesalahan="tahfidz" placeholder="Contoh: 2x lupa sambungan ayat (An-Naba:14), 1x salah harakat">${UI.esc(d.kesalahan || '')}</textarea>
+                </div>
+                <div style="flex:1;min-width:180px">
+                  <label class="field-label" style="font-size:11.5px">Kesalahan (Arab — Opsional)</label>
+                  <textarea class="clay-textarea" rows="2" dir="rtl" data-ujian-kesalahan-arab="tahfidz" placeholder="الأخطاء بالعربية (اختياري)">${UI.esc(d.kesalahanArab || '')}</textarea>
+                </div>
+              </div>` : ''}` : `<div class="muted" style="font-size:12px">
+                ${(d.nilai || d.materi || d.kesalahan) ? `<b>Materi:</b> ${UI.esc(d.materi || '-')} · <b>Nilai: ${d.nilai || '-'}</b>${d.kesalahan ? `<br><b>Kesalahan:</b> ${UI.esc(d.kesalahan)}` : ''}` : '<i>Belum dinilai oleh penguji ujian</i>'}
+              </div>`}
+            </div>`;
+          }).join('')}
+        </div>` : '';
       const kajianEditorHtml = (Store.hasFeature('talim') && kajianMeta.length) ? `
         <div style="border-top:1px solid var(--border);margin:12px 0;padding-top:10px">
           <div style="font-weight:700;font-size:13px;margin-bottom:4px">Nilai &amp; Capaian Kajian Per Mapel</div>
@@ -2670,6 +2759,7 @@ function exportLaporanExcel(filters) {
         sub: `${state.tahunAjaran} · Semester ${state.semester}`,
         bodyHTML: `
           ${UI.field('Akhlaq & Kedisiplinan', `<select class="clay-select" id="rp-f-sikap">${UI.optionsFromList(sikapOpts.map(v => ({ v, l: v })), 'v', 'l', cur ? cur.sikap : 'Baik')}</select>`)}
+          ${ujianEditorHtml}
           ${kajianEditorHtml}
           <div class="row">
             <div style="flex:1;min-width:220px">${UI.field('Catatan Ustadz / Pembimbing', `<textarea class="clay-textarea" id="rp-f-cat" rows="4" placeholder="Contoh: Hafalan lancar, pertahankan murojaah rutin di rumah.">${UI.esc(cur ? cur.catatan : info.catatan)}</textarea>`)}</div>
@@ -2717,6 +2807,42 @@ function exportLaporanExcel(filters) {
                 nilai: numVal > 0 ? numVal : null
               };
             });
+            const nilaiUjian = Object.assign({}, (existing && existing.nilaiUjian) || {});
+            const currentUstadzObj = isUstadzUser ? Store.findUstadz(myUstadzId) : null;
+            ujianItems.forEach(it => {
+              if (!it.canEdit) return;
+              const matInp = m.querySelector(`[data-ujian-materi="${it.key}"]`);
+              const matArInp = m.querySelector(`[data-ujian-materi-arab="${it.key}"]`);
+              const kesInp = m.querySelector(`[data-ujian-kesalahan="${it.key}"]`);
+              const kesArInp = m.querySelector(`[data-ujian-kesalahan-arab="${it.key}"]`);
+              const valInp = m.querySelector(`[data-ujian-nilai="${it.key}"]`);
+              if (!matInp && !valInp) return;
+              const rawVal = valInp ? valInp.value.trim() : '';
+              const numVal = rawVal === '' ? 0 : Math.max(0, Math.min(100, Math.round(Number(rawVal) || 0)));
+              const matTxt = matInp ? matInp.value.trim() : '';
+              const matArTxt = matArInp ? matArInp.value.trim() : '';
+              const prev = (nilaiUjian[it.key] && typeof nilaiUjian[it.key] === 'object') ? nilaiUjian[it.key] : {};
+              const kesTxt = kesInp ? kesInp.value.trim() : (prev.kesalahan || '');
+              const kesArTxt = kesArInp ? kesArInp.value.trim() : (prev.kesalahanArab || '');
+              if (!numVal && !matTxt && !matArTxt && !kesTxt && !kesArTxt && !prev.catatan) {
+                delete nilaiUjian[it.key];
+                return;
+              }
+              nilaiUjian[it.key] = {
+                nilai: numVal > 0 ? numVal : null,
+                materi: matTxt,
+                materiArab: matArTxt,
+                kesalahan: kesTxt,
+                kesalahanArab: kesArTxt,
+                catatan: prev.catatan || '',
+                pengujiId: prev.pengujiId || (currentUstadzObj ? currentUstadzObj.id : ''),
+                pengujiNama: prev.pengujiNama || (currentUstadzObj ? currentUstadzObj.nama : 'Admin'),
+                halaqahUjianId: prev.halaqahUjianId || '',
+                halaqahUjianNama: prev.halaqahUjianNama || '',
+                tanggal: prev.tanggal || Store.todayStr(),
+                updatedAt: Date.now()
+              };
+            });
             const payload = {
               santriId: s.id,
               ustadzId: (session && session.refId) || (existing && existing.ustadzId) || '',
@@ -2728,6 +2854,7 @@ function exportLaporanExcel(filters) {
               rekomendasi: m.querySelector('#rp-f-rek').value.trim(),
               rekomendasiArab: (m.querySelector('#rp-f-rek-arab')?.value || '').trim(),
               nilaiKajian,
+              nilaiUjian,
               ttdUstadz: _rpTtdUstadz,
               _created: Date.now()
             };
@@ -2862,6 +2989,15 @@ function exportLaporanExcel(filters) {
         const ms = info.murojaahStats;
         const cap = ms.setoran ? `${ms.setoran}x pengulangan (${ms.pages} hlm / ${ms.ayahs} ayat)` : 'Belum ada catatan';
         lines.push(`• Murojaah: ${cap} | Nilai: ${ms.nilaiRata || '-'} (${raportPredikat(ms.nilaiRata || 0)})`);
+      }
+      if (info.ujianTahsin && (info.ujianTahsin.nilai || info.ujianTahsin.materi)) {
+        const u = info.ujianTahsin;
+        lines.push(`• Nilai Ujian Tahsin: ${u.materi || 'Ujian Akhir Tahsin'} | Nilai: ${u.nilai || '-'} (${raportPredikat(u.nilai || 0)})`);
+      }
+      if (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi || info.ujianTahfidz.kesalahan)) {
+        const u = info.ujianTahfidz;
+        const kesPart = u.kesalahan ? ` · Kesalahan: ${u.kesalahan}` : '';
+        lines.push(`• Nilai Ujian Tahfidz: ${u.materi || 'Ujian Akhir Tahfidz'}${kesPart} | Nilai: ${u.nilai || '-'} (${raportPredikat(u.nilai || 0)})`);
       }
       if (Store.hasFeature('talim') && info.kajianItems.length) {
         info.kajianItems.forEach(k => {
@@ -3020,6 +3156,18 @@ function exportLaporanExcel(filters) {
           const ms = info.murojaahStats;
           const mAvg = ms.nilaiRata || 0;
           progRows.push(['Murojaah', ms.setoran ? `${ms.setoran}x pengulangan · ${ms.pages} hlm (${ms.ayahs} ayat)` : 'Belum ada catatan murojaah', String(mAvg || '-'), raportPredikat(mAvg)]);
+        }
+        if (info.ujianTahsin && (info.ujianTahsin.nilai || info.ujianTahsin.materi)) {
+          const u = info.ujianTahsin;
+          const cap = u.materi || (u.halaqahUjianNama ? `Ujian Akhir · ${u.halaqahUjianNama}` : 'Ujian Akhir Tahsin');
+          const sub = [u.pengujiNama ? `Penguji: ${u.pengujiNama}` : '', u.catatan || ''].filter(Boolean).join(' · ');
+          progRows.push(['Nilai Ujian Tahsin', sub ? `${cap}\n${sub}` : cap, String(u.nilai || '-'), raportPredikat(u.nilai || 0)]);
+        }
+        if (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi || info.ujianTahfidz.kesalahan)) {
+          const u = info.ujianTahfidz;
+          const cap = u.materi || (u.halaqahUjianNama ? `Ujian Akhir · ${u.halaqahUjianNama}` : 'Ujian Akhir Tahfidz');
+          const sub = [u.kesalahan ? `Kesalahan: ${u.kesalahan}` : '', u.pengujiNama ? `Penguji: ${u.pengujiNama}` : '', u.catatan || ''].filter(Boolean).join(' · ');
+          progRows.push(['Nilai Ujian Tahfidz', sub ? `${cap}\n${sub}` : cap, String(u.nilai || '-'), raportPredikat(u.nilai || 0)]);
         }
         if (Store.hasFeature('talim')) {
           if (info.kajianItems.length) {
@@ -4026,6 +4174,8 @@ function exportLaporanExcel(filters) {
         if (info.tahsinList.length) badges.push(`<span class="badge blue sm">Tahsin ${info.tahsinList.length}x</span>`);
         if (info.ziyadahList.length || info.totalH) badges.push(`<span class="badge green sm">Hafalan ${info.totalH ? info.totalH.pages + ' hlm' : info.ziyadahList.length + 'x'}</span>`);
         if (info.mutqinList.length) badges.push(`<span class="badge warn sm">Mutqin ${info.mutqinList.length}x</span>`);
+        if (info.ujianTahsin && info.ujianTahsin.nilai) badges.push(`<span class="badge blue sm">Ujian Tahsin ${info.ujianTahsin.nilai}</span>`);
+        if (info.ujianTahfidz && info.ujianTahfidz.nilai) badges.push(`<span class="badge green sm">Ujian Tahfidz ${info.ujianTahfidz.nilai}</span>`);
         if (info.kehadiran) badges.push(`<span class="badge gray sm">Hadir ${info.kehadiran.persen}%</span>`);
         return `<tr>
           <td class="center">${idx + 1}</td>
@@ -4133,6 +4283,859 @@ function exportLaporanExcel(filters) {
     };
 
     paint();
+  }
+
+  /* ---------------- Penilaian & Halaqah Ujian (Tahsin & Tahfidz) ---------------- */
+  function renderPenilaianUjianPage(container, options) {
+    if (!container) return;
+    const opt = options || {};
+    const canManageHalaqah = !!opt.canManageHalaqah;
+    const canEditGrades = opt.canEditGrades !== false;
+    const isUstadzScope = !!opt.isUstadzScope;
+    const ustadzId = opt.ustadzId || '';
+    const db = Store.get();
+    const cfg = db.settings || {};
+    const tahunOpts = [...new Set([...(db.tahunAjaran || ['2024/2025', '2025/2026', '2026/2027']), cfg.tahunAjaran].filter(Boolean))];
+    const semOpts = [...new Set([...(db.semester || ['Ganjil', 'Genap']), cfg.semester].filter(Boolean))];
+    const state = {
+      tab: (canManageHalaqah && opt.initialTab === 'halaqah') ? 'halaqah' : 'nilai',
+      tahunAjaran: cfg.tahunAjaran || tahunOpts[0] || '2025/2026',
+      semester: cfg.semester || semOpts[0] || 'Ganjil',
+      halaqahId: opt.initialHalaqahId || '',
+      tanggal: Store.todayStr(),
+      cari: ''
+    };
+
+    const showTahsin = Store.hasFeature('tahsin');
+    const showTahfidz = Store.hasFeature('ziyadah') || Store.hasFeature('mutqin');
+
+    function getAvailableHalaqahs() {
+      return Store.ujianHalaqahs(isUstadzScope ? { ustadzId } : {});
+    }
+
+    function openHalaqahUjianForm(existingHu) {
+      const curDb = Store.get();
+      const isEdit = !!existingHu;
+      const selectedUstadz = new Set(existingHu ? (existingHu.ustadzIds || []) : []);
+      const selectedSantri = new Set(existingHu ? (existingHu.santriIds || []) : []);
+      const activeSantri = (curDb.santri || []).filter(s => s && s.status !== 'Nonaktif')
+        .slice().sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+      const ustadzList = (curDb.ustadz || []).slice().sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+      const regulerOpts = (curDb.halaqah || []).slice().sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+
+      const bodyHTML = `
+        <div class="row">
+          <div style="flex:1">${UI.field('Nama Halaqah Ujian', `<input class="clay-input" id="hu-nama" value="${UI.esc(existingHu?.nama || '')}" placeholder="Contoh: Halaqah Ujian Tahfidz A">`)}</div>
+          <div style="flex:1">${UI.field('Nama Arab (Opsional)', `<input class="clay-input" id="hu-nama-arab" dir="rtl" value="${UI.esc(existingHu?.namaArab || '')}" placeholder="مثال: حلقة الاختبار ١">`)}</div>
+        </div>
+        <div class="row">
+          <div style="flex:1">${UI.field('Jenis Penilaian Ujian', `<select class="clay-select" id="hu-jenis">
+            <option value="Semua" ${(!existingHu || existingHu.jenisUjian === 'Semua') ? 'selected' : ''}>Semua (Tahsin &amp; Tahfidz)</option>
+            <option value="Tahsin" ${existingHu?.jenisUjian === 'Tahsin' ? 'selected' : ''}>Khusus Ujian Tahsin</option>
+            <option value="Tahfidz" ${existingHu?.jenisUjian === 'Tahfidz' ? 'selected' : ''}>Khusus Ujian Tahfidz</option>
+          </select>`)}</div>
+          <div style="flex:1">${UI.field('Jadwal Ujian (Opsional)', `<input class="clay-input" id="hu-jadwal" value="${UI.esc(existingHu?.jadwal || '')}" placeholder="Contoh: Senin, 08:00 - 10:00">`)}</div>
+          <div style="flex:1">${UI.field('Ruangan (Opsional)', `<input class="clay-input" id="hu-ruang" value="${UI.esc(existingHu?.ruangan || '')}" placeholder="Contoh: Aula / Ruang 1">`)}</div>
+        </div>
+        ${UI.field('Ustadz Penguji', `<div class="clay-card pad-sm" style="max-height:160px;overflow:auto">
+          ${ustadzList.length ? ustadzList.map(u => `
+            <label class="row" style="gap:8px;cursor:pointer;padding:4px 0">
+              <input type="checkbox" data-hu-ustadz value="${UI.esc(u.id)}" ${selectedUstadz.has(u.id) ? 'checked' : ''}>
+              <span>${UI.esc(u.nama)} <span class="muted" style="font-size:12px">(${UI.esc(u.halaqah || 'Belum ada halaqah reguler')})</span></span>
+            </label>`).join('') : '<div class="muted">Belum ada data ustadz.</div>'}
+        </div><div class="muted" style="font-size:11.5px;margin-top:4px">Penugasan penguji tidak mengubah halaqah harian ustadz.</div>`)}
+        <div style="margin-top:10px">
+          <div class="row center" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <label class="field-label" style="margin:0">Peserta Santri (<span id="hu-santri-count">${selectedSantri.size}</span> dipilih)</label>
+            <div class="row center" style="gap:6px;flex-wrap:wrap">
+              <button class="clay-btn sm ghost" type="button" id="hu-pick-visible">Pilih Semua Terlihat</button>
+              <button class="clay-btn sm ghost" type="button" id="hu-clear-visible">Kosongkan Terlihat</button>
+            </div>
+          </div>
+          <div class="row" style="gap:8px;margin-bottom:6px;flex-wrap:wrap">
+            <input class="clay-input" id="hu-santri-cari" type="search" placeholder="Cari nama / NIS santri..." style="flex:2;min-width:160px" autocomplete="off">
+            <select class="clay-select" id="hu-santri-hal-filter" style="flex:1;min-width:150px">
+              <option value="">Semua Halaqah Reguler</option>
+              ${UI.optionsFromList(regulerOpts, 'id', 'nama', '')}
+            </select>
+          </div>
+          <div class="clay-card pad-sm" id="hu-santri-list" style="max-height:220px;overflow:auto"></div>
+        </div>`;
+
+      const modal = UI.openModal({
+        title: isEdit ? 'Edit Halaqah Ujian' : 'Tambah Halaqah Ujian Khusus',
+        sub: 'Atur penguji dan peserta santri untuk kelompok ujian',
+        cls: 'modal-lg',
+        bodyHTML,
+        actions: [
+          { label: 'Batal', cls: 'ghost', onClick: (m, c) => c() },
+          { label: 'Simpan Halaqah Ujian', cls: 'primary', onClick: async (m, c) => {
+            const nama = m.querySelector('#hu-nama').value.trim();
+            if (!nama) { UI.toast('Nama halaqah ujian wajib diisi', 'error'); return; }
+            const settings = Store.getSettings();
+            if (!Array.isArray(settings.halaqahUjian)) settings.halaqahUjian = [];
+            if (settings.halaqahUjian.some(x => x.id !== existingHu?.id && x.nama.toLowerCase() === nama.toLowerCase())) {
+              UI.toast('Nama halaqah ujian sudah digunakan', 'error');
+              return;
+            }
+            const item = {
+              id: existingHu ? existingHu.id : Store.uid('hu'),
+              nama,
+              namaArab: (m.querySelector('#hu-nama-arab')?.value || '').trim(),
+              jenisUjian: m.querySelector('#hu-jenis').value,
+              jadwal: (m.querySelector('#hu-jadwal')?.value || '').trim(),
+              ruangan: (m.querySelector('#hu-ruang')?.value || '').trim(),
+              ustadzIds: [...m.querySelectorAll('[data-hu-ustadz]:checked')].map(el => el.value),
+              santriIds: [...selectedSantri]
+            };
+            if (isEdit) {
+              const idx = settings.halaqahUjian.findIndex(x => x.id === existingHu.id);
+              if (idx >= 0) settings.halaqahUjian[idx] = item;
+              else settings.halaqahUjian.push(item);
+            } else {
+              settings.halaqahUjian.push(item);
+            }
+            if (await Store.save()) {
+              Store.log(`${isEdit ? 'Edit' : 'Tambah'} halaqah ujian: ${item.nama}`);
+              UI.toast('Halaqah ujian tersimpan ✓', 'success');
+              c();
+              render();
+            }
+          } }
+        ]
+      });
+
+      const listEl = modal.modal.querySelector('#hu-santri-list');
+      const countEl = modal.modal.querySelector('#hu-santri-count');
+      const cariEl = modal.modal.querySelector('#hu-santri-cari');
+      const halFilterEl = modal.modal.querySelector('#hu-santri-hal-filter');
+
+      const visibleSantri = () => {
+        const term = (cariEl?.value || '').trim().toLowerCase();
+        const halId = halFilterEl?.value || '';
+        const targetH = halId ? Store.findHalaqahById(halId) : null;
+        return activeSantri.filter(s => {
+          if (targetH && !Store.santriHasHalaqah(s, targetH)) return false;
+          if (term && !s.nama.toLowerCase().includes(term) && !String(s.nis || '').toLowerCase().includes(term)) return false;
+          return true;
+        });
+      };
+
+      const renderSantriChecklist = () => {
+        const items = visibleSantri();
+        if (countEl) countEl.textContent = String(selectedSantri.size);
+        listEl.innerHTML = items.length ? items.map(s => `
+          <label class="row" style="gap:8px;cursor:pointer;padding:4px 0;align-items:center">
+            <input type="checkbox" data-hu-santri value="${UI.esc(s.id)}" ${selectedSantri.has(s.id) ? 'checked' : ''}>
+            <span style="flex:1"><b>${UI.esc(s.nama)}</b> <span class="muted" style="font-size:11.5px">(${UI.esc(Store.educationLabel(s))} · ${UI.esc(Store.halaqahSummaryForSantri(s) || '-')})</span></span>
+          </label>`).join('') : '<div class="muted" style="padding:8px">Tidak ada santri cocok.</div>';
+        listEl.querySelectorAll('[data-hu-santri]').forEach(cb => {
+          cb.onchange = () => {
+            if (cb.checked) selectedSantri.add(cb.value);
+            else selectedSantri.delete(cb.value);
+            if (countEl) countEl.textContent = String(selectedSantri.size);
+          };
+        });
+      };
+
+      if (cariEl) bindSearchInput(cariEl, renderSantriChecklist);
+      if (halFilterEl) halFilterEl.onchange = renderSantriChecklist;
+      modal.modal.querySelector('#hu-pick-visible').onclick = () => {
+        visibleSantri().forEach(s => selectedSantri.add(s.id));
+        renderSantriChecklist();
+      };
+      modal.modal.querySelector('#hu-clear-visible').onclick = () => {
+        visibleSantri().forEach(s => selectedSantri.delete(s.id));
+        renderSantriChecklist();
+      };
+      renderSantriChecklist();
+    }
+
+    function openUjianDetailModal(rowMeta, onSaved) {
+      const s = rowMeta.s;
+      const cur = Store.ujianNilaiFor(s.id, state.tahunAjaran, state.semester);
+      const tData = cur.tahsin || {};
+      const fData = cur.tahfidz || {};
+      const canEditTahsin = canEditGrades && showTahsin && rowMeta.allowTahsin;
+      const canEditTahfidz = canEditGrades && showTahfidz && rowMeta.allowTahfidz;
+      const scoreButtons = (inputId) => [75, 80, 85, 90, 95, 100].map(v =>
+        `<button type="button" class="clay-btn sm ghost" style="padding:2px 7px;font-size:11px" data-qscore="${inputId}" data-qval="${v}">${v}</button>`
+      ).join('');
+
+      const sectionHtml = (key, title, data, placeholder, editable) => `
+        <div class="clay-card pad-sm" style="background:var(--bg);margin-bottom:10px">
+          <div class="row center" style="justify-content:space-between;gap:6px;margin-bottom:6px">
+            <b style="font-size:13.5px">${title}</b>
+            ${data.pengujiNama ? `<span class="badge gray sm">Penguji: ${UI.esc(data.pengujiNama)}</span>` : ''}
+          </div>
+          <div class="row" style="gap:10px;flex-wrap:wrap">
+            <div style="flex:1;min-width:130px">
+              <label class="field-label" style="font-size:11.5px">Nilai Ujian (0–100)</label>
+              <input class="clay-input" id="uj-d-${key}-nilai" type="number" min="0" max="100" value="${data.nilai || ''}" placeholder="90" ${editable ? '' : 'disabled'} style="font-weight:700;text-align:center">
+              ${editable ? `<div class="row" style="gap:4px;margin-top:5px;flex-wrap:wrap">${scoreButtons(`uj-d-${key}-nilai`)}</div>` : ''}
+            </div>
+            <div style="flex:2;min-width:190px">
+              <label class="field-label" style="font-size:11.5px">Materi / Juz Diujikan</label>
+              <input class="clay-input" id="uj-d-${key}-materi" value="${UI.esc(data.materi || '')}" placeholder="${placeholder}" ${editable ? '' : 'disabled'}>
+              <label class="field-label" style="font-size:11.5px;margin-top:6px">Materi (Arab — Opsional)</label>
+              <input class="clay-input" id="uj-d-${key}-materi-arab" dir="rtl" value="${UI.esc(data.materiArab || '')}" placeholder="مادة الاختبار (اختياري)" ${editable ? '' : 'disabled'}>
+            </div>
+          </div>
+          <div style="margin-top:6px">
+            <label class="field-label" style="font-size:11.5px">Catatan Penguji (Opsional)</label>
+            <input class="clay-input" id="uj-d-${key}-catatan" value="${UI.esc(data.catatan || '')}" placeholder="Catatan kelancaran, makhraj, tajwid..." ${editable ? '' : 'disabled'}>
+          </div>
+          ${key === 'tahfidz' ? `<div class="row" style="gap:10px;margin-top:6px;flex-wrap:wrap">
+            <div style="flex:1;min-width:200px">
+              <label class="field-label" style="font-size:11.5px">Kesalahan Ujian Tahfidz (Tertulis)</label>
+              <textarea class="clay-textarea" rows="2" id="uj-d-tahfidz-kesalahan" placeholder="Contoh: 2x lupa sambungan ayat (An-Naba:14), 1x salah harakat" ${editable ? '' : 'disabled'}>${UI.esc(data.kesalahan || '')}</textarea>
+            </div>
+            <div style="flex:1;min-width:180px">
+              <label class="field-label" style="font-size:11.5px">Kesalahan (Arab — Opsional)</label>
+              <textarea class="clay-textarea" rows="2" dir="rtl" id="uj-d-tahfidz-kesalahan-arab" placeholder="الأخطاء بالعربية (اختياري)" ${editable ? '' : 'disabled'}>${UI.esc(data.kesalahanArab || '')}</textarea>
+            </div>
+          </div>` : ''}
+        </div>`;
+
+      const modal = UI.openModal({
+        title: `Detail Nilai Ujian — ${s.nama}`,
+        sub: `${state.tahunAjaran} · Semester ${state.semester}${rowMeta.halaqahUjian ? ' · ' + rowMeta.halaqahUjian.nama : ''}`,
+        bodyHTML: `
+          ${UI.field('Tanggal Ujian', `<input class="clay-input" type="date" id="uj-d-tgl" value="${UI.esc(tData.tanggal || fData.tanggal || state.tanggal)}" ${canEditGrades ? '' : 'disabled'}>`)}
+          ${showTahsin ? sectionHtml('tahsin', 'Nilai Ujian Tahsin', tData, 'Contoh: Jilid 4 / Tajwid & Makhraj', canEditTahsin) : ''}
+          ${showTahfidz ? sectionHtml('tahfidz', 'Nilai Ujian Tahfidz', fData, 'Contoh: Juz 30 (An-Naba - An-Nas)', canEditTahfidz) : ''}
+        `,
+        actions: [
+          { label: 'Tutup', cls: 'ghost', onClick: (m, c) => c() },
+          ...(canEditGrades ? [{ label: 'Simpan Detail Nilai', cls: 'primary', onClick: async (m, c) => {
+            const tgl = m.querySelector('#uj-d-tgl')?.value || state.tanggal;
+            const collect = (key, canEdit) => {
+              if (!canEdit) return undefined;
+              const rawV = (m.querySelector(`#uj-d-${key}-nilai`)?.value || '').trim();
+              const numV = rawV === '' ? 0 : Math.max(0, Math.min(100, Math.round(Number(rawV) || 0)));
+              const mat = (m.querySelector(`#uj-d-${key}-materi`)?.value || '').trim();
+              const matAr = (m.querySelector(`#uj-d-${key}-materi-arab`)?.value || '').trim();
+              const cat = (m.querySelector(`#uj-d-${key}-catatan`)?.value || '').trim();
+              const kesEl = m.querySelector(`#uj-d-${key}-kesalahan`);
+              const kesArEl = m.querySelector(`#uj-d-${key}-kesalahan-arab`);
+              const out = { nilai: numV, materi: mat, materiArab: matAr, catatan: cat, tanggal: tgl };
+              if (kesEl) out.kesalahan = kesEl.value.trim();
+              if (kesArEl) out.kesalahanArab = kesArEl.value.trim();
+              return out;
+            };
+            saveUjianEntries([{
+              santriId: s.id,
+              halaqahUjian: rowMeta.halaqahUjian,
+              tahsin: showTahsin ? collect('tahsin', canEditTahsin) : undefined,
+              tahfidz: showTahfidz ? collect('tahfidz', canEditTahfidz) : undefined
+            }]).then(ok => {
+              if (ok) {
+                UI.toast(`Nilai ujian ${s.nama} tersimpan ✓`, 'success');
+                c();
+                if (onSaved) onSaved();
+              }
+            });
+          } }] : [])
+        ]
+      });
+      modal.modal.querySelectorAll('[data-qscore]').forEach(btn => {
+        btn.onclick = () => {
+          const inp = modal.modal.querySelector('#' + btn.dataset.qscore);
+          if (inp) inp.value = btn.dataset.qval;
+        };
+      });
+    }
+
+    async function saveUjianEntries(items) {
+      const storeDb = Store.get();
+      if (!Array.isArray(storeDb.raport)) storeDb.raport = [];
+      const session = Store.getSession();
+      const actorUstadz = (session && session.role === 'ustadz') ? Store.findUstadz(session.refId) : null;
+      const pengujiId = actorUstadz ? actorUstadz.id : '';
+      const pengujiNama = actorUstadz ? actorUstadz.nama : 'Admin';
+      let changedCount = 0;
+
+      items.forEach(item => {
+        const existing = Store.raportFor(item.santriId, state.tahunAjaran, state.semester);
+        const curUjian = (existing && existing.nilaiUjian && typeof existing.nilaiUjian === 'object')
+          ? Object.assign({}, existing.nilaiUjian)
+          : {};
+        let touched = false;
+
+        [['tahsin', item.tahsin], ['tahfidz', item.tahfidz]].forEach(([key, incoming]) => {
+          if (incoming === undefined) return;
+          const prev = (curUjian[key] && typeof curUjian[key] === 'object') ? curUjian[key] : null;
+          const nilai = incoming.nilai > 0 ? Math.max(0, Math.min(100, Math.round(incoming.nilai))) : null;
+          const materi = String(incoming.materi || '').trim();
+          const materiArab = incoming.materiArab !== undefined ? String(incoming.materiArab || '').trim() : (prev?.materiArab || '');
+          const kesalahan = incoming.kesalahan !== undefined ? String(incoming.kesalahan || '').trim() : (prev?.kesalahan || '');
+          const kesalahanArab = incoming.kesalahanArab !== undefined ? String(incoming.kesalahanArab || '').trim() : (prev?.kesalahanArab || '');
+          const catatan = incoming.catatan !== undefined ? String(incoming.catatan || '').trim() : (prev?.catatan || '');
+
+          if (!nilai && !materi && !materiArab && !kesalahan && !kesalahanArab && !catatan) {
+            if (prev) {
+              delete curUjian[key];
+              touched = true;
+            }
+            return;
+          }
+
+          const hu = item.halaqahUjian || null;
+          const nextEntry = {
+            nilai,
+            materi,
+            materiArab,
+            kesalahan,
+            kesalahanArab,
+            catatan,
+            pengujiId: pengujiId || prev?.pengujiId || '',
+            pengujiNama: pengujiId ? pengujiNama : (prev?.pengujiNama || pengujiNama),
+            halaqahUjianId: hu ? hu.id : (prev?.halaqahUjianId || ''),
+            halaqahUjianNama: hu ? hu.nama : (prev?.halaqahUjianNama || ''),
+            tanggal: incoming.tanggal || state.tanggal || prev?.tanggal || Store.todayStr(),
+            updatedAt: Date.now()
+          };
+          const samePrev = prev &&
+            (prev.nilai || null) === nextEntry.nilai &&
+            (prev.materi || '') === nextEntry.materi &&
+            (prev.materiArab || '') === nextEntry.materiArab &&
+            (prev.kesalahan || '') === nextEntry.kesalahan &&
+            (prev.kesalahanArab || '') === nextEntry.kesalahanArab &&
+            (prev.catatan || '') === nextEntry.catatan;
+          if (!samePrev) {
+            curUjian[key] = nextEntry;
+            touched = true;
+          }
+        });
+
+        if (!touched) return;
+        changedCount++;
+        if (existing) {
+          existing.nilaiUjian = curUjian;
+          existing._created = Date.now();
+        } else {
+          storeDb.raport.push({
+            id: Store.uid('rp'),
+            santriId: item.santriId,
+            ustadzId: pengujiId || '',
+            tahunAjaran: state.tahunAjaran,
+            semester: state.semester,
+            sikap: 'Baik',
+            catatan: '',
+            rekomendasi: '',
+            nilaiUjian: curUjian,
+            _created: Date.now()
+          });
+        }
+      });
+
+      if (!changedCount) {
+        UI.toast('Tidak ada perubahan nilai untuk disimpan', 'info');
+        return false;
+      }
+      if (await Store.save()) {
+        Store.log(`Simpan nilai ujian Tahsin/Tahfidz (${state.tahunAjaran} ${state.semester}, ${changedCount} santri)`);
+        return true;
+      }
+      return false;
+    }
+
+    function renderNilaiTab(hostEl) {
+      const halaqahs = getAvailableHalaqahs();
+      const mode = Store.ujianMode();
+      const unassigned = (!isUstadzScope && mode === 'khusus') ? Store.ujianUnassignedSantri() : [];
+
+      if (isUstadzScope && !halaqahs.length) {
+        hostEl.innerHTML = `
+          <div class="clay-card">
+            <div class="empty">
+              ${mode === 'khusus'
+                ? 'Anda belum ditugaskan sebagai penguji pada Halaqah Ujian manapun.<br><span class="muted">Minta Admin menugaskan Anda di menu Penilaian Ujian → Halaqah Ujian.</span>'
+                : 'Anda belum memiliki halaqah aktif yang diampu.'}
+            </div>
+          </div>`;
+        return;
+      }
+
+      if (!state.halaqahId) {
+        state.halaqahId = halaqahs.length === 1 ? halaqahs[0].id : 'ALL';
+      } else if (state.halaqahId !== 'ALL' && state.halaqahId !== 'UNASSIGNED' && !halaqahs.some(h => h.id === state.halaqahId)) {
+        state.halaqahId = halaqahs.length === 1 ? halaqahs[0].id : 'ALL';
+      }
+
+      const halOptions = [
+        ...(halaqahs.length > 1 ? [{ v: 'ALL', l: isUstadzScope ? `Semua Halaqah Ujian Saya (${halaqahs.length})` : `Semua Halaqah Ujian (${halaqahs.length})` }] : []),
+        ...halaqahs.map(h => {
+          const pengujiNames = h.ustadzIds.map(id => Store.findUstadz(id)?.nama).filter(Boolean).join(', ');
+          const jenisLbl = h.jenisUjian && h.jenisUjian !== 'Semua' ? ` · ${h.jenisUjian}` : '';
+          return { v: h.id, l: `${h.nama}${jenisLbl} (${h.santriIds.length})${pengujiNames ? ' — ' + pengujiNames : ''}` };
+        }),
+        ...(unassigned.length ? [{ v: 'UNASSIGNED', l: `Belum Masuk Halaqah Ujian (${unassigned.length})` }] : [])
+      ];
+
+      hostEl.innerHTML = `
+        <div class="clay-card mb">
+          <div class="row center" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <div>
+              <div class="section-title" style="margin:0">Input Nilai Ujian Tahsin &amp; Tahfidz</div>
+              <div class="muted" style="font-size:12px;margin-top:2px">Nilai yang disimpan otomatis masuk ke <b>Raport Santri</b> sebagai <b>Nilai Ujian Tahsin</b> / <b>Nilai Ujian Tahfidz</b>.</div>
+            </div>
+            <span class="badge ${mode === 'khusus' ? 'purple' : 'green'}">${mode === 'khusus' ? 'Mode: Halaqah Ujian Khusus' : 'Mode: Sesuai Halaqah Reguler'}</span>
+          </div>
+          <div class="row" style="gap:10px;flex-wrap:wrap">
+            <div style="flex:1;min-width:130px">${UI.field('Tahun Ajaran', `<select class="clay-select" id="uj-ta">${UI.optionsFromList(tahunOpts.map(v => ({ v, l: v })), 'v', 'l', state.tahunAjaran)}</select>`)}</div>
+            <div style="flex:1;min-width:110px">${UI.field('Semester', `<select class="clay-select" id="uj-sem">${UI.optionsFromList(semOpts.map(v => ({ v, l: v })), 'v', 'l', state.semester)}</select>`)}</div>
+            <div style="flex:2;min-width:210px">${UI.field('Halaqah Ujian', `<select class="clay-select" id="uj-hal">${UI.optionsFromList(halOptions, 'v', 'l', state.halaqahId)}</select>`)}</div>
+            <div style="flex:1;min-width:140px">${UI.field('Tanggal Ujian', `<input class="clay-input" type="date" id="uj-tgl" value="${state.tanggal}">`)}</div>
+          </div>
+          ${canEditGrades && (showTahsin || showTahfidz) ? `
+          <div class="clay-card pad-sm" style="background:var(--bg);margin-top:10px">
+            <div style="font-weight:600;font-size:12.5px;margin-bottom:6px">Terapkan Materi Ujian ke Semua Baris (Opsional)</div>
+            <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+              ${showTahsin ? `<div style="flex:1;min-width:190px"><input class="clay-input" id="uj-bulk-tahsin" placeholder="Materi Ujian Tahsin (mis. Jilid 4 / Tajwid)"></div>` : ''}
+              ${showTahfidz ? `<div style="flex:1;min-width:190px"><input class="clay-input" id="uj-bulk-tahfidz" placeholder="Materi Ujian Tahfidz (mis. Juz 30 / An-Naba - An-Nas)"></div>` : ''}
+              <button class="clay-btn sm secondary" type="button" id="uj-btn-apply-bulk">Terapkan ke Semua</button>
+            </div>
+          </div>` : ''}
+          <div class="row center" style="justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+            <div style="flex:1;min-width:210px"><input class="clay-input" id="uj-cari" type="search" value="${UI.esc(state.cari)}" placeholder="Cari nama atau NIS santri..." autocomplete="off"></div>
+            <div class="row center" style="gap:8px;flex-wrap:wrap">
+              <button class="clay-btn ghost" type="button" id="uj-go-raport">Lihat Raport Santri</button>
+              ${canEditGrades ? `<button class="clay-btn primary" type="button" id="uj-save-all">Simpan Nilai Ujian</button>` : ''}
+            </div>
+          </div>
+        </div>
+        <div id="uj-table-host"></div>`;
+
+      const tableHost = hostEl.querySelector('#uj-table-host');
+      const taEl = hostEl.querySelector('#uj-ta');
+      const semEl = hostEl.querySelector('#uj-sem');
+      const halEl = hostEl.querySelector('#uj-hal');
+      const tglEl = hostEl.querySelector('#uj-tgl');
+      const cariEl = hostEl.querySelector('#uj-cari');
+      let currentRowMetas = [];
+
+      const computeRows = () => {
+        const term = state.cari.trim().toLowerCase();
+        const rowMap = new Map();
+        const addSantri = (s, hu) => {
+          if (!s || s.status === 'Nonaktif') return;
+          if (term && !s.nama.toLowerCase().includes(term) && !String(s.nis || '').toLowerCase().includes(term)) return;
+          const allowT = !hu || hu.jenisUjian === 'Semua' || hu.jenisUjian === 'Tahsin';
+          const allowF = !hu || hu.jenisUjian === 'Semua' || hu.jenisUjian === 'Tahfidz';
+          if (rowMap.has(s.id)) {
+            const prev = rowMap.get(s.id);
+            prev.allowTahsin = prev.allowTahsin || allowT;
+            prev.allowTahfidz = prev.allowTahfidz || allowF;
+            if (hu && !prev.halaqahNames.includes(hu.nama)) prev.halaqahNames.push(hu.nama);
+            return;
+          }
+          rowMap.set(s.id, {
+            s,
+            halaqahUjian: hu || null,
+            halaqahNames: hu ? [hu.nama] : [],
+            allowTahsin: allowT,
+            allowTahfidz: allowF
+          });
+        };
+
+        if (state.halaqahId === 'UNASSIGNED') {
+          unassigned.forEach(s => addSantri(s, null));
+        } else if (state.halaqahId === 'ALL') {
+          halaqahs.forEach(hu => Store.ujianSantriForHalaqah(hu).forEach(s => addSantri(s, hu)));
+          if (!isUstadzScope && mode === 'halaqah' && !halaqahs.length) {
+            (Store.get().santri || []).filter(s => s && s.status !== 'Nonaktif').forEach(s => addSantri(s, null));
+          }
+        } else {
+          const selectedHu = halaqahs.find(h => h.id === state.halaqahId);
+          if (selectedHu) Store.ujianSantriForHalaqah(selectedHu).forEach(s => addSantri(s, selectedHu));
+        }
+        return [...rowMap.values()].sort((a, b) => a.s.nama.localeCompare(b.s.nama, 'id'));
+      };
+
+      const paintTable = () => {
+        currentRowMetas = computeRows();
+        if (!showTahsin && !showTahfidz) {
+          tableHost.innerHTML = '<div class="clay-card"><div class="empty">Aktifkan minimal program Tahsin, Ziyadah, atau Mutqin untuk menilai ujian.</div></div>';
+          return;
+        }
+        if (!currentRowMetas.length) {
+          tableHost.innerHTML = '<div class="clay-card"><div class="empty">Tidak ada santri pada filter Halaqah Ujian ini.</div></div>';
+          return;
+        }
+        const selectedHu = halaqahs.find(h => h.id === state.halaqahId);
+        const colTahsin = showTahsin && (!selectedHu || selectedHu.jenisUjian !== 'Tahfidz');
+        const colTahfidz = showTahfidz && (!selectedHu || selectedHu.jenisUjian !== 'Tahsin');
+
+        const rowsHtml = currentRowMetas.map((rm, idx) => {
+          const vals = Store.ujianNilaiFor(rm.s.id, state.tahunAjaran, state.semester);
+          const tVal = vals.tahsin;
+          const fVal = vals.tahfidz;
+          const progBadges = Store.activeProgramsForSantri(rm.s).map(p => {
+            const cls = p === 'Tahsin' ? 'blue' : p === 'Ziyadah' ? 'green' : 'warn';
+            return `<span class="badge ${cls} sm">${UI.esc(p)}</span>`;
+          }).join(' ');
+          const huInfo = rm.halaqahNames.length && mode === 'khusus'
+            ? `<div class="muted" style="font-size:11px">Ujian: <b>${UI.esc(rm.halaqahNames.join(', '))}</b></div>`
+            : '';
+
+          return `<tr>
+            <td class="center">${idx + 1}</td>
+            <td>
+              <b>${UI.esc(rm.s.nama)}</b>
+              <div class="muted" style="font-size:11.5px">${UI.esc(rm.s.nis || '-')} · ${UI.esc(Store.educationLabel(rm.s))}</div>
+              <div class="muted" style="font-size:11px">${UI.esc(Store.halaqahSummaryForSantri(rm.s) || '-')}</div>
+              ${huInfo}
+              <div class="row" style="gap:4px;margin-top:3px;flex-wrap:wrap">${progBadges}</div>
+            </td>
+            ${colTahsin ? `<td>
+              ${rm.allowTahsin ? `
+                <div class="row center" style="gap:6px;margin-bottom:5px">
+                  <input class="clay-input" type="number" min="0" max="100" data-uj-row="${idx}" data-uj-field="tahsin-nilai" value="${tVal && tVal.nilai ? tVal.nilai : ''}" placeholder="0-100" ${canEditGrades ? '' : 'disabled'} style="width:86px;text-align:center;font-weight:700">
+                  <span class="muted" style="font-size:11px">${tVal && tVal.nilai ? raportPredikat(tVal.nilai) : '-'}</span>
+                </div>
+                <input class="clay-input" data-uj-row="${idx}" data-uj-field="tahsin-materi" value="${UI.esc(tVal ? tVal.materi : '')}" placeholder="Materi ujian tahsin..." ${canEditGrades ? '' : 'disabled'} style="font-size:12px">
+                ${tVal && tVal.pengujiNama ? `<div class="muted" style="font-size:10.5px;margin-top:3px">Penguji: ${UI.esc(tVal.pengujiNama)}</div>` : ''}
+              ` : '<span class="muted" style="font-size:12px">Halaqah khusus Tahfidz</span>'}
+            </td>` : ''}
+            ${colTahfidz ? `<td>
+              ${rm.allowTahfidz ? `
+                <div class="row center" style="gap:6px;margin-bottom:5px">
+                  <input class="clay-input" type="number" min="0" max="100" data-uj-row="${idx}" data-uj-field="tahfidz-nilai" value="${fVal && fVal.nilai ? fVal.nilai : ''}" placeholder="0-100" ${canEditGrades ? '' : 'disabled'} style="width:86px;text-align:center;font-weight:700">
+                  <span class="muted" style="font-size:11px">${fVal && fVal.nilai ? raportPredikat(fVal.nilai) : '-'}</span>
+                </div>
+                <input class="clay-input" data-uj-row="${idx}" data-uj-field="tahfidz-materi" value="${UI.esc(fVal ? fVal.materi : '')}" placeholder="Materi / juz diujikan..." ${canEditGrades ? '' : 'disabled'} style="font-size:12px">
+                <textarea class="clay-textarea" rows="2" data-uj-row="${idx}" data-uj-field="tahfidz-kesalahan" placeholder="Kesalahan tertulis (mis. 2x lupa ayat, 1x salah harakat)..." ${canEditGrades ? '' : 'disabled'} style="font-size:12px;margin-top:5px;min-height:46px">${UI.esc(fVal ? fVal.kesalahan : '')}</textarea>
+                ${fVal && fVal.pengujiNama ? `<div class="muted" style="font-size:10.5px;margin-top:3px">Penguji: ${UI.esc(fVal.pengujiNama)}</div>` : ''}
+              ` : '<span class="muted" style="font-size:12px">Halaqah khusus Tahsin</span>'}
+            </td>` : ''}
+            <td class="center">
+              <button class="clay-btn sm ghost" type="button" data-uj-detail="${idx}">${canEditGrades ? 'Detail' : 'Lihat'}</button>
+            </td>
+          </tr>`;
+        }).join('');
+
+        tableHost.innerHTML = `
+          <div class="clay-card">
+            <div class="row center" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+              <div class="section-title" style="margin:0">Daftar Santri Penilaian Ujian (${currentRowMetas.length})</div>
+              <span class="muted" style="font-size:12px">${UI.esc(state.tahunAjaran)} · Semester ${UI.esc(state.semester)}</span>
+            </div>
+            <div class="table-wrap"><table class="clay-table table-wide">
+              <thead><tr>
+                <th class="center">No</th>
+                <th>Santri</th>
+                ${colTahsin ? '<th style="min-width:210px">Nilai Ujian Tahsin</th>' : ''}
+                ${colTahfidz ? '<th style="min-width:210px">Nilai Ujian Tahfidz</th>' : ''}
+                <th class="center">Aksi</th>
+              </tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table></div>
+            ${canEditGrades ? `<div class="row" style="justify-content:flex-end;margin-top:12px">
+              <button class="clay-btn primary" type="button" id="uj-save-all-bottom">Simpan Nilai Ujian</button>
+            </div>` : ''}
+          </div>`;
+
+        tableHost.querySelectorAll('[data-uj-detail]').forEach(btn => {
+          btn.onclick = () => {
+            const rm = currentRowMetas[Number(btn.dataset.ujDetail)];
+            if (rm) openUjianDetailModal(rm, paintTable);
+          };
+        });
+        const bottomSave = tableHost.querySelector('#uj-save-all-bottom');
+        if (bottomSave) bottomSave.onclick = handleBulkSave;
+      };
+
+      const handleBulkSave = async () => {
+        if (!currentRowMetas.length) return;
+        const payload = currentRowMetas.map((rm, idx) => {
+          const readPair = (prefix, allowed) => {
+            if (!allowed) return undefined;
+            const nEl = tableHost.querySelector(`[data-uj-row="${idx}"][data-uj-field="${prefix}-nilai"]`);
+            const mEl = tableHost.querySelector(`[data-uj-row="${idx}"][data-uj-field="${prefix}-materi"]`);
+            const kEl = tableHost.querySelector(`[data-uj-row="${idx}"][data-uj-field="${prefix}-kesalahan"]`);
+            if (!nEl && !mEl && !kEl) return undefined;
+            const rawN = nEl ? nEl.value.trim() : '';
+            const numN = rawN === '' ? 0 : Math.max(0, Math.min(100, Math.round(Number(rawN) || 0)));
+            const out = { nilai: numN, materi: mEl ? mEl.value.trim() : '', tanggal: state.tanggal };
+            if (kEl) out.kesalahan = kEl.value.trim();
+            return out;
+          };
+          return {
+            santriId: rm.s.id,
+            halaqahUjian: rm.halaqahUjian,
+            tahsin: showTahsin ? readPair('tahsin', rm.allowTahsin) : undefined,
+            tahfidz: showTahfidz ? readPair('tahfidz', rm.allowTahfidz) : undefined
+          };
+        });
+        if (await saveUjianEntries(payload)) {
+          UI.toast('Nilai ujian berhasil disimpan ke Raport ✓', 'success');
+          paintTable();
+        }
+      };
+
+      taEl.onchange = () => { state.tahunAjaran = taEl.value; paintTable(); };
+      semEl.onchange = () => { state.semester = semEl.value; paintTable(); };
+      halEl.onchange = () => { state.halaqahId = halEl.value; paintTable(); };
+      tglEl.onchange = () => { state.tanggal = tglEl.value || Store.todayStr(); };
+      if (cariEl) bindSearchInput(cariEl, () => { state.cari = cariEl.value; paintTable(); });
+      const goRaport = hostEl.querySelector('#uj-go-raport');
+      if (goRaport) goRaport.onclick = () => App.navigate(isUstadzScope ? 'ustadz_raport' : 'admin_raport');
+      const saveTop = hostEl.querySelector('#uj-save-all');
+      if (saveTop) saveTop.onclick = handleBulkSave;
+      const applyBulk = hostEl.querySelector('#uj-btn-apply-bulk');
+      if (applyBulk) {
+        applyBulk.onclick = () => {
+          const tMat = (hostEl.querySelector('#uj-bulk-tahsin')?.value || '').trim();
+          const fMat = (hostEl.querySelector('#uj-bulk-tahfidz')?.value || '').trim();
+          if (!tMat && !fMat) { UI.toast('Isi materi Tahsin atau Tahfidz terlebih dahulu', 'error'); return; }
+          if (tMat) tableHost.querySelectorAll('[data-uj-field="tahsin-materi"]').forEach(el => { if (!el.disabled) el.value = tMat; });
+          if (fMat) tableHost.querySelectorAll('[data-uj-field="tahfidz-materi"]').forEach(el => { if (!el.disabled) el.value = fMat; });
+          UI.toast('Materi diterapkan ke daftar santri (klik Simpan untuk menyimpan)', 'info');
+        };
+      }
+
+      paintTable();
+    }
+
+    function renderHalaqahUjianTab(hostEl) {
+      const mode = Store.ujianMode();
+      const curDb = Store.get();
+      const regularHalaqahs = curDb.halaqah || [];
+      const customHalaqahs = Store.halaqahUjianList();
+      const unassigned = mode === 'khusus' ? Store.ujianUnassignedSantri() : [];
+
+      const modeCardHtml = `
+        <div class="clay-card mb">
+          <div class="section-title">Pengaturan Mode Halaqah Ujian</div>
+          <div class="muted" style="font-size:12.5px;margin-bottom:10px">Pilih apakah ujian Tahsin &amp; Tahfidz menggunakan kelompok halaqah harian atau menggunakan kelompok Halaqah Ujian khusus yang berbeda.</div>
+          <div class="row" style="gap:10px;flex-wrap:wrap">
+            <label class="clay-card pad-sm" style="flex:1;min-width:240px;cursor:pointer;border:2px solid ${mode === 'halaqah' ? 'var(--primary)' : 'var(--border)'};background:${mode === 'halaqah' ? '#f0fdf4' : 'var(--surface)'}">
+              <div class="row center" style="gap:8px">
+                <input type="radio" name="uj-mode-radio" value="halaqah" ${mode === 'halaqah' ? 'checked' : ''}>
+                <b>Sesuai Halaqah Reguler</b>
+              </div>
+              <div class="muted" style="font-size:12px;margin-top:5px">Santri diuji di halaqah harian masing-masing oleh ustadz pengampu halaqah tersebut.</div>
+            </label>
+            <label class="clay-card pad-sm" style="flex:1;min-width:240px;cursor:pointer;border:2px solid ${mode === 'khusus' ? 'var(--primary)' : 'var(--border)'};background:${mode === 'khusus' ? '#f0fdf4' : 'var(--surface)'}">
+              <div class="row center" style="gap:8px">
+                <input type="radio" name="uj-mode-radio" value="khusus" ${mode === 'khusus' ? 'checked' : ''}>
+                <b>Buat Halaqah Ujian Khusus (Berbeda)</b>
+              </div>
+              <div class="muted" style="font-size:12px;margin-top:5px">Buat halaqah ujian terpisah, tentukan ustadz penguji silang/khusus, dan atur peserta ujian per halaqah.</div>
+            </label>
+          </div>
+        </div>`;
+
+      if (mode === 'halaqah') {
+        const regRows = regularHalaqahs.map((h, i) => {
+          const cnt = (curDb.santri || []).filter(s => s && s.status !== 'Nonaktif' && Store.santriHasHalaqah(s, h)).length;
+          return `<tr>
+            <td class="center">${i + 1}</td>
+            <td><b>${UI.esc(h.nama)}</b></td>
+            <td>${UI.esc(Store.ustadzNamesForHalaqah(h).join(', ') || '-')}</td>
+            <td class="center"><span class="badge blue sm">${cnt} santri</span></td>
+            <td class="center"><button class="clay-btn sm primary" type="button" data-uj-grade-hal="${UI.esc(h.id)}">Input Nilai Ujian</button></td>
+          </tr>`;
+        }).join('');
+        hostEl.innerHTML = `
+          ${modeCardHtml}
+          <div class="clay-card">
+            <div class="section-title">Daftar Halaqah (Mode Sesuai Halaqah Reguler)</div>
+            <div class="table-wrap"><table class="clay-table">
+              <thead><tr><th class="center">No</th><th>Halaqah</th><th>Ustadz Pengampu</th><th class="center">Santri Aktif</th><th class="center">Aksi</th></tr></thead>
+              <tbody>${regRows || '<tr><td colspan="5"><div class="empty">Belum ada halaqah.</div></td></tr>'}</tbody>
+            </table></div>
+          </div>`;
+      } else {
+        const cardsHtml = customHalaqahs.map(hu => {
+          const pengujiNames = (hu.ustadzIds || []).map(id => Store.findUstadz(id)?.nama).filter(Boolean).join(', ');
+          const santriList = Store.ujianSantriForHalaqah(hu);
+          const jenisBadge = hu.jenisUjian === 'Tahsin' ? 'blue' : hu.jenisUjian === 'Tahfidz' ? 'green' : 'purple';
+          const sRows = santriList.map((s, idx) => `<tr>
+            <td class="center">${idx + 1}</td>
+            <td><b>${UI.esc(s.nama)}</b><div class="muted" style="font-size:11.5px">${UI.esc(s.nis || '-')} · ${UI.esc(Store.educationLabel(s))}</div></td>
+            <td>${UI.esc(Store.halaqahSummaryForSantri(s) || '-')}</td>
+            <td class="center"><button class="clay-btn sm danger" type="button" data-hu-remove-santri="${UI.esc(hu.id)}" data-santri="${UI.esc(s.id)}">Keluarkan</button></td>
+          </tr>`).join('');
+          return `
+            <div class="clay-card mb">
+              <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+                <div>
+                  <div class="row center" style="gap:8px;flex-wrap:wrap">
+                    <div class="section-title" style="margin:0">${UI.esc(hu.nama)}</div>
+                    <span class="badge ${jenisBadge} sm">${hu.jenisUjian === 'Semua' ? 'Tahsin & Tahfidz' : 'Ujian ' + hu.jenisUjian}</span>
+                    <span class="badge gray sm">${santriList.length} peserta</span>
+                  </div>
+                  <div class="muted" style="font-size:12.5px;margin-top:4px">
+                    Penguji: <b>${UI.esc(pengujiNames || 'Belum ditetapkan')}</b>
+                    ${hu.jadwal ? ` · ${UI.esc(hu.jadwal)}` : ''}
+                    ${hu.ruangan ? ` · ${UI.esc(hu.ruangan)}` : ''}
+                  </div>
+                </div>
+                <div class="row" style="gap:6px;flex-wrap:wrap">
+                  <button class="clay-btn sm primary" type="button" data-uj-grade-hal="${UI.esc(hu.id)}">Input Nilai</button>
+                  <button class="clay-btn sm secondary" type="button" data-hu-edit="${UI.esc(hu.id)}">Edit / Peserta</button>
+                  <button class="clay-btn sm danger" type="button" data-hu-del="${UI.esc(hu.id)}">Hapus</button>
+                </div>
+              </div>
+              <div class="table-wrap"><table class="clay-table">
+                <thead><tr><th class="center">No</th><th>Santri</th><th>Halaqah Reguler</th><th class="center">Aksi</th></tr></thead>
+                <tbody>${sRows || '<tr><td colspan="4"><div class="empty">Belum ada peserta ujian. Klik Edit / Peserta untuk menambahkan santri.</div></td></tr>'}</tbody>
+              </table></div>
+            </div>`;
+        }).join('');
+
+        const unassignedHtml = unassigned.length ? `
+          <div class="clay-card">
+            <div class="section-title">Santri Belum Masuk Halaqah Ujian (${unassigned.length})</div>
+            <div class="table-wrap"><table class="clay-table">
+              <thead><tr><th class="center">No</th><th>Santri</th><th>Halaqah Reguler</th><th>Masukkan ke Halaqah Ujian</th><th class="center">Aksi</th></tr></thead>
+              <tbody>
+                ${unassigned.map((s, idx) => `<tr>
+                  <td class="center">${idx + 1}</td>
+                  <td><b>${UI.esc(s.nama)}</b><div class="muted" style="font-size:11.5px">${UI.esc(Store.educationLabel(s))}</div></td>
+                  <td>${UI.esc(Store.halaqahSummaryForSantri(s) || '-')}</td>
+                  <td><select class="clay-select" data-hu-assign-target="${UI.esc(s.id)}">
+                    <option value="">Pilih halaqah ujian...</option>
+                    ${UI.optionsFromList(customHalaqahs, 'id', 'nama', '')}
+                  </select></td>
+                  <td class="center"><button class="clay-btn sm secondary" type="button" data-hu-assign-save="${UI.esc(s.id)}">Tambahkan</button></td>
+                </tr>`).join('')}
+              </tbody>
+            </table></div>
+          </div>` : '';
+
+        hostEl.innerHTML = `
+          ${modeCardHtml}
+          <div class="row center" style="justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+            <div class="muted" style="font-size:13px">Kelola kelompok ujian, ustadz penguji, dan daftar santri peserta ujian.</div>
+            <div class="row" style="gap:8px;flex-wrap:wrap">
+              ${regularHalaqahs.length ? `<button class="clay-btn secondary" type="button" id="hu-btn-clone">Salin dari Halaqah Reguler</button>` : ''}
+              <button class="clay-btn primary" type="button" id="hu-btn-add">+ Tambah Halaqah Ujian</button>
+            </div>
+          </div>
+          ${cardsHtml || '<div class="clay-card mb"><div class="empty">Belum ada Halaqah Ujian khusus. Klik <b>+ Tambah Halaqah Ujian</b> atau <b>Salin dari Halaqah Reguler</b>.</div></div>'}
+          ${unassignedHtml}`;
+      }
+
+      hostEl.querySelectorAll('input[name="uj-mode-radio"]').forEach(r => {
+        r.onchange = async () => {
+          Store.getSettings().ujianMode = r.value === 'khusus' ? 'khusus' : 'halaqah';
+          if (await Store.save()) {
+            state.halaqahId = '';
+            Store.log('Ubah mode halaqah ujian ke ' + Store.getSettings().ujianMode);
+            UI.toast('Mode halaqah ujian diperbarui ✓', 'success');
+            render();
+          }
+        };
+      });
+      hostEl.querySelectorAll('[data-uj-grade-hal]').forEach(btn => {
+        btn.onclick = () => {
+          state.halaqahId = btn.dataset.ujGradeHal;
+          state.tab = 'nilai';
+          render();
+        };
+      });
+      const addBtn = hostEl.querySelector('#hu-btn-add');
+      if (addBtn) addBtn.onclick = () => openHalaqahUjianForm(null);
+      const cloneBtn = hostEl.querySelector('#hu-btn-clone');
+      if (cloneBtn) {
+        cloneBtn.onclick = () => {
+          const doClone = async () => {
+            const settings = Store.getSettings();
+            settings.halaqahUjian = regularHalaqahs.map(h => ({
+              id: Store.uid('hu'),
+              nama: 'Ujian ' + h.nama,
+              namaArab: h.namaArab || '',
+              jenisUjian: 'Semua',
+              ustadzIds: Store.ustadzIdsForHalaqah(h),
+              santriIds: (curDb.santri || []).filter(s => s && s.status !== 'Nonaktif' && Store.santriHasHalaqah(s, h)).map(s => s.id),
+              ruangan: h.ruangan || '',
+              jadwal: [h.hari, h.jam].filter(Boolean).join(' · ')
+            }));
+            if (await Store.save()) {
+              Store.log('Salin halaqah ujian dari halaqah reguler');
+              UI.toast('Halaqah ujian disalin dari halaqah reguler ✓', 'success');
+              render();
+            }
+          };
+          if (customHalaqahs.length) {
+            UI.confirmDialog('Salin dari Halaqah Reguler', 'Daftar halaqah ujian saat ini akan diganti dengan salinan halaqah reguler. Lanjutkan?', doClone);
+          } else {
+            doClone();
+          }
+        };
+      }
+      hostEl.querySelectorAll('[data-hu-edit]').forEach(btn => {
+        btn.onclick = () => openHalaqahUjianForm(Store.findHalaqahUjian(btn.dataset.huEdit));
+      });
+      hostEl.querySelectorAll('[data-hu-del]').forEach(btn => {
+        btn.onclick = () => {
+          const target = Store.findHalaqahUjian(btn.dataset.huDel);
+          if (!target) return;
+          UI.confirmDialog('Hapus Halaqah Ujian', `Hapus halaqah ujian "${target.nama}"? Nilai ujian santri yang sudah masuk raport tetap aman.`, async () => {
+            const settings = Store.getSettings();
+            settings.halaqahUjian = (settings.halaqahUjian || []).filter(x => x.id !== target.id);
+            if (await Store.save()) {
+              Store.log('Hapus halaqah ujian: ' + target.nama);
+              UI.toast('Halaqah ujian dihapus', 'success');
+              render();
+            }
+          });
+        };
+      });
+      hostEl.querySelectorAll('[data-hu-remove-santri]').forEach(btn => {
+        btn.onclick = async () => {
+          const hu = Store.findHalaqahUjian(btn.dataset.huRemoveSantri);
+          if (!hu) return;
+          hu.santriIds = (hu.santriIds || []).filter(id => id !== btn.dataset.santri);
+          if (await Store.save()) {
+            UI.toast('Peserta dikeluarkan dari halaqah ujian', 'success');
+            render();
+          }
+        };
+      });
+      hostEl.querySelectorAll('[data-hu-assign-save]').forEach(btn => {
+        btn.onclick = async () => {
+          const santriId = btn.dataset.huAssignSave;
+          const targetId = hostEl.querySelector(`[data-hu-assign-target="${santriId}"]`)?.value;
+          const hu = Store.findHalaqahUjian(targetId);
+          if (!hu) { UI.toast('Pilih halaqah ujian tujuan', 'error'); return; }
+          if (!Array.isArray(hu.santriIds)) hu.santriIds = [];
+          if (!hu.santriIds.includes(santriId)) hu.santriIds.push(santriId);
+          if (await Store.save()) {
+            UI.toast('Santri ditambahkan ke ' + hu.nama + ' ✓', 'success');
+            render();
+          }
+        };
+      });
+    }
+
+    function render() {
+      if (!canManageHalaqah) {
+        container.innerHTML = '<div id="uj-tab-body"></div>';
+        renderNilaiTab(container.querySelector('#uj-tab-body'));
+        return;
+      }
+      container.innerHTML = `
+        <div class="pill-tabs mb" id="uj-tabs">
+          <button class="pill ${state.tab === 'nilai' ? 'active' : ''}" type="button" data-uj-tab="nilai">Input Nilai Ujian</button>
+          <button class="pill ${state.tab === 'halaqah' ? 'active' : ''}" type="button" data-uj-tab="halaqah">Halaqah Ujian</button>
+        </div>
+        <div id="uj-tab-body"></div>`;
+      container.querySelectorAll('[data-uj-tab]').forEach(btn => {
+        btn.onclick = () => {
+          state.tab = btn.dataset.ujTab;
+          render();
+        };
+      });
+      const bodyHost = container.querySelector('#uj-tab-body');
+      if (state.tab === 'halaqah') renderHalaqahUjianTab(bodyHost);
+      else renderNilaiTab(bodyHost);
+    }
+
+    render();
   }
 
   // Periode rekap setoran: rentang tanggal bebas. Nilai `week` (mingguan lama)
@@ -4759,7 +5762,7 @@ function exportLaporanExcel(filters) {
     }
   });
 
-  return { shell, setHeader, setActions, bindSearchInput, gantiPassModal, statCard, barChart, progressCircle, renderRiwayat, renderPerHalaqahRiwayat, renderLaporan, renderLaporanMurojaah, renderRaportPage, loadLaporan, bindLaporanExport, exportLaporanExcel, htmlTableToSheet, downloadExcel, downloadXlsx, downloadTemplateExcel, bulanLabel, mondayOf, rekapSetoranRange, setRekapSetoranRange, renderRekapSetoranMingguan, bindRekapSetoranBayar, bindRekapSetoranJpgDownload, renderNotifikasi, formatNotifParts, renderNotifItemHtml, kirimRekapOtomatis, ICONS, icon, hafalanMapHTML };
+  return { shell, setHeader, setActions, bindSearchInput, gantiPassModal, statCard, barChart, progressCircle, renderRiwayat, renderPerHalaqahRiwayat, renderLaporan, renderLaporanMurojaah, renderRaportPage, renderPenilaianUjianPage, loadLaporan, bindLaporanExport, exportLaporanExcel, htmlTableToSheet, downloadExcel, downloadXlsx, downloadTemplateExcel, bulanLabel, mondayOf, rekapSetoranRange, setRekapSetoranRange, renderRekapSetoranMingguan, bindRekapSetoranBayar, bindRekapSetoranJpgDownload, renderNotifikasi, formatNotifParts, renderNotifItemHtml, kirimRekapOtomatis, ICONS, icon, hafalanMapHTML };
 })();
 
 // Detail info saat centang setoran di-hover (desktop) atau di-tap/hold (HP)

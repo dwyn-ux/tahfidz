@@ -623,6 +623,8 @@ function getSettings(): array {
     $merged['raportMargin'] = normalizeRaportMargin($merged['raportMargin'] ?? []);
     $merged['laporanSertakanKehadiran'] = normalizeBoolSetting($merged['laporanSertakanKehadiran'] ?? null, true);
     $merged['raportSertakanKehadiran'] = normalizeBoolSetting($merged['raportSertakanKehadiran'] ?? null, true);
+    $merged['ujianMode'] = normalizeUjianMode($merged['ujianMode'] ?? 'halaqah');
+    $merged['halaqahUjian'] = normalizeHalaqahUjian($merged['halaqahUjian'] ?? []);
     return $merged;
 }
 function saveSettings(array $s) {
@@ -634,6 +636,8 @@ function saveSettings(array $s) {
     $s['raportMargin'] = normalizeRaportMargin($s['raportMargin'] ?? []);
     $s['laporanSertakanKehadiran'] = normalizeBoolSetting($s['laporanSertakanKehadiran'] ?? null, true);
     $s['raportSertakanKehadiran'] = normalizeBoolSetting($s['raportSertakanKehadiran'] ?? null, true);
+    $s['ujianMode'] = normalizeUjianMode($s['ujianMode'] ?? 'halaqah');
+    $s['halaqahUjian'] = normalizeHalaqahUjian($s['halaqahUjian'] ?? []);
     $data = json_encode($s, JSON_UNESCAPED_UNICODE);
     $stmt = pdo()->prepare(upsertSQL('settings', ['id', 'data']));
     $stmt->execute([1, $data]);
@@ -641,6 +645,40 @@ function saveSettings(array $s) {
 function normalizeRaportModel($raw): string {
     $v = is_string($raw) ? trim($raw) : '';
     return in_array($v, ['model1', 'model2', 'model3'], true) ? $v : 'model1';
+}
+function normalizeUjianMode($raw): string {
+    return $raw === 'khusus' ? 'khusus' : 'halaqah';
+}
+function normalizeHalaqahUjian($raw): array {
+    if (!is_array($raw)) return [];
+    $out = [];
+    $seenIds = [];
+    foreach ($raw as $item) {
+        if (!is_array($item)) continue;
+        $id = trim((string)($item['id'] ?? ''));
+        $nama = trim((string)($item['nama'] ?? ''));
+        if ($id === '' || $nama === '' || isset($seenIds[$id])) continue;
+        $seenIds[$id] = true;
+        $jenis = (string)($item['jenisUjian'] ?? 'Semua');
+        if (!in_array($jenis, ['Semua', 'Tahsin', 'Tahfidz'], true)) $jenis = 'Semua';
+        $ustadzIds = is_array($item['ustadzIds'] ?? null)
+            ? array_values(array_unique(array_filter(array_map('strval', $item['ustadzIds']), fn($v) => $v !== '')))
+            : [];
+        $santriIds = is_array($item['santriIds'] ?? null)
+            ? array_values(array_unique(array_filter(array_map('strval', $item['santriIds']), fn($v) => $v !== '')))
+            : [];
+        $out[] = [
+            'id' => $id,
+            'nama' => $nama,
+            'namaArab' => trim((string)($item['namaArab'] ?? '')),
+            'jenisUjian' => $jenis,
+            'ustadzIds' => $ustadzIds,
+            'santriIds' => $santriIds,
+            'ruangan' => trim((string)($item['ruangan'] ?? '')),
+            'jadwal' => trim((string)($item['jadwal'] ?? '')),
+        ];
+    }
+    return $out;
 }
 function normalizeRaportPaper($raw): string {
     $v = strtoupper(is_string($raw) ? trim($raw) : '');
@@ -682,6 +720,8 @@ function defaultSettings(): array {
         'raportMargin' => ['top' => 10, 'right' => 10, 'bottom' => 10, 'left' => 10],
         'laporanSertakanKehadiran' => true,
         'raportSertakanKehadiran' => true,
+        'ujianMode' => 'halaqah',
+        'halaqahUjian' => [],
         'tahunAjaran' => '2025/2026',
         'semester' => 'Ganjil',
         'standarPenilaian' => 'A (90-100), B (80-89), C (70-79), D (<70)',
