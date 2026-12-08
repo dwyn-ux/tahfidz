@@ -4,6 +4,7 @@ api/tahfidzku.sqlite
 # Secrets — NEVER commit these
 api/.env
 api/.secret
+api/.portal_key
 wa-bridge/.env
 wa-bridge/session/
 

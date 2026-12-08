@@ -584,6 +584,61 @@ switch ($action) {
         send(['ok' => true, 'translatedText' => $translated, 'sourceLang' => $from, 'targetLang' => $to, 'engine' => $engine]);
         break;
 
+    /* ---------------- PORTAL WALI GABUNGAN (Server-to-Server) ---------------- */
+    case 'portal_santri_list':
+        if (!portalKeyValid($envVars ?? [])) err('Unauthorized portal key', 401);
+        NormalizedStore::ensureUpgrade();
+        $waliMap = [];
+        foreach (getRecords('wali') as $w) {
+            if (!empty($w['id'])) $waliMap[(string)$w['id']] = $w;
+        }
+        $outSantri = [];
+        foreach (getRecords('santri') as $s) {
+            $wRec = !empty($s['waliId']) ? ($waliMap[(string)$s['waliId']] ?? null) : null;
+            $outSantri[] = [
+                'id' => (string)($s['id'] ?? ''),
+                'nis' => trim((string)($s['nis'] ?? '')),
+                'nama' => (string)($s['nama'] ?? ''),
+                'jk' => (string)($s['jk'] ?? ''),
+                'tingkat' => (string)($s['tingkat'] ?? ''),
+                'kelas' => (string)($s['kelas'] ?? ''),
+                'halaqah' => (string)($s['halaqah'] ?? ''),
+                'status' => (string)($s['status'] ?? 'Aktif'),
+                'waliId' => (string)($s['waliId'] ?? ''),
+                'namaWali' => (string)($s['namaWali'] ?? ($wRec['nama'] ?? '')),
+                'noHpWali' => (string)($s['noHpWali'] ?? ($wRec['noHp'] ?? '')),
+            ];
+        }
+        usort($outSantri, fn($a, $b) => strcmp($a['nama'], $b['nama']));
+        send(['santri' => $outSantri]);
+        break;
+
+    case 'portal_wali_data':
+        if (!portalKeyValid($envVars ?? [])) err('Unauthorized portal key', 401);
+        NormalizedStore::ensureUpgrade();
+        $reqSid = trim((string)($_GET['santri_id'] ?? ''));
+        $reqNis = trim((string)($_GET['nis'] ?? ''));
+        if ($reqSid === '' && $reqNis === '') {
+            err('Parameter santri_id atau nis wajib diisi.', 400);
+        }
+        $targetSantri = null;
+        if ($reqSid !== '') {
+            $targetSantri = getRecord('santri', $reqSid);
+        }
+        if (!$targetSantri && $reqNis !== '') {
+            foreach (getRecords('santri') as $cand) {
+                if (trim((string)($cand['nis'] ?? '')) === $reqNis) {
+                    $targetSantri = $cand;
+                    break;
+                }
+            }
+        }
+        if (!$targetSantri) {
+            err('Santri tidak ditemukan.', 404);
+        }
+        send(portalWaliPayloadForSantri($targetSantri));
+        break;
+
     default:
         err('Unknown action', 404);
 }
@@ -613,6 +668,115 @@ function translateFetchUrl(string $url): ?string {
     $ctx = stream_context_create(['http' => ['timeout' => 6, 'header' => "User-Agent: Mozilla/5.0\r\n"]]);
     $out = @file_get_contents($url, false, $ctx);
     return $out !== false ? (string)$out : null;
+}
+
+function portalKeyValid(array $envVars): bool {
+    $provided = trim((string)($_SERVER['HTTP_X_PORTAL_KEY'] ?? ''));
+    if ($provided === '') return false;
+    $candidates = [];
+    $envVal = trim((string)($envVars['PORTAL_WALI_KEY'] ?? ''));
+    if ($envVal !== '') $candidates[] = $envVal;
+    $osEnv = trim((string)getenv('PORTAL_WALI_KEY'));
+    if ($osEnv !== '') $candidates[] = $osEnv;
+    $keyFile = __DIR__ . '/.portal_key';
+    if (is_file($keyFile) && is_readable($keyFile)) {
+        $fileVal = trim((string)@file_get_contents($keyFile));
+        if ($fileVal !== '') $candidates[] = $fileVal;
+    }
+    foreach ($candidates as $expected) {
+        if (strlen($expected) >= 16 && hash_equals($expected, $provided)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function portalWaliPayloadForSantri(array $targetSantri): array {
+    $sid = (string)($targetSantri['id'] ?? '');
+    $santriIds = [$sid];
+    $rawSettings = getSettings();
+    $settings = publicSettings($rawSettings, 'wali');
+
+    if (NormalizedStore::isActive()) {
+        $kehadiran = NormalizedStore::getRecordsForSantri('kehadiran', $santriIds);
+        $tahsin = NormalizedStore::getRecordsForSantri('tahsin', $santriIds);
+        $ziyadahBacaan = NormalizedStore::getRecordsForSantri('ziyadahBacaan', $santriIds);
+        $ziyadahHafalan = NormalizedStore::getRecordsForSantri('ziyadahHafalan', $santriIds);
+        $mutqin = NormalizedStore::getRecordsForSantri('mutqin', $santriIds);
+        $murojaah = NormalizedStore::getRecordsForSantri('murojaah', $santriIds);
+        $catatan = NormalizedStore::getRecordsForSantri('catatan', $santriIds);
+        $raport = featureEnabled($settings, 'raport') ? NormalizedStore::getRecordsForSantri('raport', $santriIds) : [];
+    } else {
+        $kehadiran = array_values(array_filter(getRecords('kehadiran'), fn($k) => ($k['santriId'] ?? '') === $sid));
+        $tahsin = array_values(array_filter(getRecords('tahsin'), fn($t) => ($t['santriId'] ?? '') === $sid));
+        $ziyadahBacaan = array_values(array_filter(getRecords('ziyadahBacaan'), fn($z) => ($z['santriId'] ?? '') === $sid));
+        $ziyadahHafalan = array_values(array_filter(getRecords('ziyadahHafalan'), fn($z) => ($z['santriId'] ?? '') === $sid));
+        $mutqin = array_values(array_filter(getRecords('mutqin'), fn($m) => ($m['santriId'] ?? '') === $sid));
+        $murojaah = array_values(array_filter(getRecords('murojaah'), fn($m) => ($m['santriId'] ?? '') === $sid));
+        $catatan = array_values(array_filter(getRecords('catatan'), fn($c) => ($c['santriId'] ?? '') === $sid));
+        $raport = featureEnabled($settings, 'raport') ? array_values(array_filter(getRecords('raport'), fn($r) => ($r['santriId'] ?? '') === $sid)) : [];
+    }
+
+    $references = [];
+    if (!empty($targetSantri['halaqah'])) $references[] = $targetSantri['halaqah'];
+    if (!empty($targetSantri['halaqahProgram']) && is_array($targetSantri['halaqahProgram'])) {
+        foreach ($targetSantri['halaqahProgram'] as $ref) {
+            if ($ref) $references[] = $ref;
+        }
+    }
+    $references = array_values(array_unique($references));
+    $halaqahForSantri = array_values(array_filter(getRecords('halaqah'), fn($h) =>
+        in_array($h['id'] ?? '', $references, true) || in_array($h['nama'] ?? '', $references, true)
+    ));
+    $ustadzIds = [];
+    $ustadzNames = [];
+    foreach ($halaqahForSantri as $h) {
+        if (is_array($h['ustadzIds'] ?? null)) $ustadzIds = array_merge($ustadzIds, $h['ustadzIds']);
+        if (is_array($h['ustadzNames'] ?? null)) $ustadzNames = array_merge($ustadzNames, $h['ustadzNames']);
+        if (!empty($h['ustadz'])) $ustadzNames[] = $h['ustadz'];
+    }
+    $ustadzIds = array_values(array_unique($ustadzIds));
+    $ustadzNames = array_values(array_unique($ustadzNames));
+    $halaqahNames = array_map(fn($h) => $h['nama'] ?? '', $halaqahForSantri);
+    $ustadzRecords = array_values(array_filter(getRecords('ustadz'), fn($u) =>
+        in_array($u['id'] ?? '', $ustadzIds, true)
+        || in_array($u['nama'] ?? '', $ustadzNames, true)
+        || in_array($u['halaqah'] ?? '', $halaqahNames, true)
+    ));
+
+    $jurnalTalim = [];
+    if (featureEnabled($settings, 'talim')) {
+        $tk = trim((string)($targetSantri['tingkat'] ?? ''));
+        $kl = trim((string)($targetSantri['kelas'] ?? ''));
+        $matchKey = ($tk !== '' && $kl !== '') ? ($tk . '|' . $kl) : ($kl !== '' ? '|' . $kl : '');
+        if ($matchKey !== '') {
+            $jurnalTalim = array_values(array_filter(getRecords('jurnalTalim'), function ($j) use ($matchKey) {
+                $keys = is_array($j['kelasKeys'] ?? null) ? $j['kelasKeys'] : [];
+                if (!$keys && (!empty($j['tingkat']) || !empty($j['kelas']))) {
+                    $keys[] = trim((string)($j['tingkat'] ?? '')) . '|' . trim((string)($j['kelas'] ?? ''));
+                }
+                return in_array($matchKey, array_map('strval', $keys), true);
+            }));
+        }
+    }
+
+    return [
+        'settings' => $settings,
+        'santri' => $targetSantri,
+        'halaqah' => $halaqahForSantri,
+        'ustadz' => $ustadzRecords,
+        'kehadiran' => $kehadiran,
+        'tahsin' => $tahsin,
+        'ziyadahBacaan' => $ziyadahBacaan,
+        'ziyadahHafalan' => $ziyadahHafalan,
+        'mutqin' => $mutqin,
+        'murojaah' => $murojaah,
+        'catatan' => $catatan,
+        'raport' => $raport,
+        'jurnalTalim' => $jurnalTalim,
+        'tahunAjaran' => $rawSettings['tahunAjaranList'] ?? [],
+        'semester' => $rawSettings['semesterList'] ?? [],
+    ];
 }
 
 function enforceUstadzAttendanceWrite(array $u, string $type, array $rec): array {
