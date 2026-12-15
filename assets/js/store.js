@@ -2027,6 +2027,60 @@ const Store = (() => {
       .sort((a, b) => String(a.tanggal || '').localeCompare(String(b.tanggal || '')) || ((a._created || 0) - (b._created || 0)));
   }
 
+  // Materi dicapai dihitung dari jurnal pada periode terkait: bab pertama
+  // sampai bab terakhir, jumlah pertemuan, dan rentang halaman. Jurnal
+  // bersifat per kelas/mapel, jadi hasilnya sama untuk santri sekelas.
+  // Teks hasil generate ini adalah default; guru tetap bisa menimpanya
+  // lewat field manual (capaianSource: 'manual') tanpa diubah diam-diam.
+  function capaianDariJurnal(journals) {
+    const list = (journals || []).slice()
+      .sort((a, b) => String(a.tanggal || '').localeCompare(String(b.tanggal || '')) || ((a._created || 0) - (b._created || 0)));
+    const first = list[0] || {};
+    const last = list[list.length - 1] || {};
+    const babAwal = first.bab || '';
+    const babAkhir = last.bab || '';
+    const babSpan = (babAwal && babAkhir && babAwal !== babAkhir) ? `${babAwal} → ${babAkhir}` : (babAkhir || babAwal);
+    const halAwal = first.halaman || '';
+    const halAkhir = last.halaman || '';
+    const halSpan = halAwal && halAkhir && halAwal !== halAkhir
+      ? `${String(halAwal).split(/[–-]/)[0].trim()}–${String(halAkhir).split(/[–-]/).pop().trim()}`
+      : (halAkhir || halAwal);
+    const halPart = halSpan ? `Hal ${halSpan}` : '';
+    const text = [babSpan, list.length ? `${list.length}x kajian${halPart ? ' · ' + halPart : ''}` : '']
+      .filter(Boolean).join(' · ') || 'Belum ada jurnal materi';
+    const arabMap = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+    const toArDigits = value => String(value == null ? '' : value).replace(/\d/g, d => arabMap[Number(d)]);
+    const textAr = [babSpan, list.length ? `${toArDigits(list.length)} دروس${halSpan ? ' · ص ' + toArDigits(halSpan) : ''}` : '']
+      .filter(Boolean).join(' · ') || 'لم تُسجل دروس بعد';
+    return { text, textAr, count: list.length, babSpan, halSpan, hasJurnal: list.length > 0 };
+  }
+
+  // Entri lama belum punya capaianSource: nilai yang tersimpan persis
+  // mengikuti pola generate lama ("… · N x kajian · Hal …") dianggap
+  // hasil generate, bukan editan manual, supaya ikut terbarui.
+  function isLegacyGeneratedCapaian(text) {
+    return /\d+\s*x\s+kajian(\s*·\s*Hal\s+.+)?\s*$/.test(String(text || '').trim());
+  }
+
+  function resolveCapaian(savedEntry, generated) {
+    const gen = generated || capaianDariJurnal([]);
+    const savedText = (savedEntry && typeof savedEntry === 'object' && typeof savedEntry.capaian === 'string')
+      ? savedEntry.capaian.trim() : '';
+    let source = 'auto';
+    if (savedText) {
+      if (savedEntry.capaianSource === 'manual') source = 'manual';
+      else if (savedEntry.capaianSource === 'auto') source = 'auto';
+      else if (savedText !== gen.text && !isLegacyGeneratedCapaian(savedText)) source = 'manual';
+    }
+    return {
+      text: source === 'manual' && savedText ? savedText : gen.text,
+      textAr: gen.textAr,
+      source,
+      isManual: source === 'manual',
+      generated: gen
+    };
+  }
+
   return {
     api, load, laporanData, save, get, reset, uid, log, nowISO, todayStr, invalidateDerivedDataCaches,
     santri: () => (db.santri || []),
@@ -2037,7 +2091,7 @@ const Store = (() => {
     activeProgramsForSantri, enabledPrograms, halaqahForSantriProgram, halaqahForSantri, santriHasProgram, santriHasHalaqah, programsForSantriHalaqah, configureSantriPrograms, programSummaryForSantri, halaqahSummaryForSantri,
     tingkatOptions, kelasOptions, tingkatForSantri, kelasForSantri, normalizeSantriEducation, kelasLabel, educationLabel,
     simpanTingkat, hapusTingkat, simpanKelas, hapusKelas, tingkatAda, kelasDipakaiDiTalim, jumlahSantriKelas, naturalKelasSort,
-    uploadKitab, talimMapel, findTalimMapel, talimClassKey, talimClassFromKey, talimClassLabel, talimAssignmentsForUstadz, talimTeachersForSantriMapel, talimMalamSettings, jurnalTalimForSantri, TALIM_SESI, TALIM_SESI_ALIASES, isTalimSesi, search,
+    uploadKitab, talimMapel, findTalimMapel, talimClassKey, talimClassFromKey, talimClassLabel, talimAssignmentsForUstadz, talimTeachersForSantriMapel, talimMalamSettings, jurnalTalimForSantri, capaianDariJurnal, resolveCapaian, TALIM_SESI, TALIM_SESI_ALIASES, isTalimSesi, search,
     waSend, waLog, waReady, waAutoEnabled, waSendWali, waNomorWali, waCleanPhone, healWaliRelations, waStatus, waQrDataUrl, waLogServer,
     waAutoTriggerSettings, waReportContentSettings, waAutoHour, waAutoReminder, waQueueStatus, waStopQueue, waLogout, waPreviewTest, waSendTestRecap, waAbsensiMessage,
     lastZiyadah, lastHafalan, totalHafalanSantri, totalMurojaahSantri, avgNilai, kehadiranBulan, kehadiranRentang, dedupeKehadiran,

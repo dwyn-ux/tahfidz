@@ -1191,11 +1191,13 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
         <div style="flex:1;min-width:160px">${UI.field('Kelas Diampu', `<select class="clay-select" id="tn-kelas"></select>`)}</div>
       </div>
       <div class="clay-card pad-sm" style="background:var(--bg);margin:10px 0">
-        <div style="font-weight:600;font-size:12.5px;margin-bottom:6px">Materi / Bab Dicapai (Opsional Terapkan ke Semua)</div>
+        <div style="font-weight:600;font-size:12.5px;margin-bottom:6px">Materi / Bab Dicapai</div>
+        <div class="muted" style="font-size:11.5px;margin-bottom:6px">Otomatis digenerate dari jurnal kajian periode ini. Tetap bisa diedit per baris, editan manual tidak ditimpa jurnal.</div>
         <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
           <div style="flex:2;min-width:180px"><input class="clay-input" id="tn-bulk-cap" placeholder="Contoh: Bab 1 s.d. Bab 6"></div>
           <div style="flex:2;min-width:160px"><input class="clay-input" id="tn-bulk-cap-ar" dir="rtl" placeholder="الموضوع بالعربية (اختياري)"></div>
-          <button class="clay-btn sm secondary" type="button" id="tn-btn-apply-cap">Terapkan ke Semua Baris</button>
+          <button class="clay-btn sm secondary" type="button" id="tn-btn-apply-cap">Terapkan Teks Ini ke Semua Baris</button>
+          <button class="clay-btn sm ghost" type="button" id="tn-btn-regen-cap">Generate dari Jurnal</button>
         </div>
       </div>
       <div id="tn-table-wrap"></div>`;
@@ -1232,21 +1234,25 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
             const numVal = rawVal === '' ? null : Math.max(0, Math.min(100, Math.round(Number(rawVal) || 0)));
             const capTxt = (capInp ? capInp.value.trim() : '') || rowMeta.defaultCapaian;
             const capArTxt = capArInp ? capArInp.value.trim() : '';
+            const capaianSource = capTxt === rowMeta.defaultCapaian ? 'auto' : 'manual';
 
             const existing = Store.raportFor(rowMeta.s.id, ta, sem);
             const hadPrevEntry = !!(existing && existing.nilaiKajian && existing.nilaiKajian[mapelId]);
-            if (numVal === null && !hadPrevEntry && capTxt === rowMeta.defaultCapaian && !capArTxt) return;
+            // Materi murni hasil generate tidak perlu disimpan sebagai raport baru:
+            // nilainya akan selalu dihitung ulang dari jurnal saat raport dibuka.
+            if (numVal === null && !hadPrevEntry && capaianSource === 'auto' && !capArTxt) return;
 
             const nextKajian = Object.assign({}, (existing && existing.nilaiKajian) || {});
-            nextKajian[mapelId] = {
+            nextKajian[mapelId] = Object.assign({}, nextKajian[mapelId] || {}, {
               mapel: mapelObj.nama,
               kitab: mapelObj.kitabNama || rowMeta.kitab || '',
               capaian: capTxt,
+              capaianSource,
               capaianArab: capArTxt,
               nilai: numVal && numVal > 0 ? numVal : null,
               pengampuId: pengampuObj?.id || pengampuId || '',
               pengampuNama: pengampuObj?.nama || ''
-            };
+            });
 
             if (existing) {
               existing.nilaiKajian = nextKajian;
@@ -1340,26 +1346,21 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
       currentRows = students.map(s => {
         const journals = Store.jurnalTalimForSantri(s, range.dari, range.sampai)
           .filter(j => j.mapelId === mapelId || (mapelObj && j.mapel === mapelObj.nama));
-        const first = journals[0] || {};
         const last = journals[journals.length - 1] || {};
-        const babAwal = first.bab || '', babAkhir = last.bab || '';
-        const babSpan = (babAwal && babAkhir && babAwal !== babAkhir) ? `${babAwal} → ${babAkhir}` : (babAkhir || babAwal);
-        const halAwal = first.halaman || '', halAkhir = last.halaman || '';
-        const halSpan = halAwal && halAkhir && halAwal !== halAkhir
-          ? `${String(halAwal).split(/[–-]/)[0].trim()}–${String(halAkhir).split(/[–-]/).pop().trim()}`
-          : (halAkhir || halAwal);
-        const defaultCapaian = [babSpan, journals.length ? `${journals.length}x kajian${halSpan ? ' · Hal ' + halSpan : ''}` : '']
-          .filter(Boolean).join(' · ') || 'Belum ada jurnal materi';
-        if (!sampleJournalBab && babSpan) sampleJournalBab = defaultCapaian;
+        const generated = Store.capaianDariJurnal(journals);
+        const defaultCapaian = generated.text;
+        if (!sampleJournalBab && generated.hasJurnal) sampleJournalBab = defaultCapaian;
 
         const saved = Store.raportFor(s.id, ta, sem);
         const savedEntry = saved && saved.nilaiKajian ? saved.nilaiKajian[mapelId] : null;
-        const capaian = (savedEntry && typeof savedEntry === 'object' && savedEntry.capaian) ? savedEntry.capaian : defaultCapaian;
+        const resolved = Store.resolveCapaian(savedEntry, generated);
+        const capaian = resolved.text;
+        const capaianSource = resolved.source;
         const capaianArab = (savedEntry && typeof savedEntry === 'object' && savedEntry.capaianArab) ? savedEntry.capaianArab : '';
         const rawNilai = (savedEntry && typeof savedEntry === 'object') ? savedEntry.nilai : savedEntry;
         const nilai = (rawNilai !== null && rawNilai !== undefined && rawNilai !== '' && Number(rawNilai) > 0) ? Math.round(Number(rawNilai)) : '';
         const kitab = (savedEntry && typeof savedEntry === 'object' && savedEntry.kitab) || last.judulKitab || (mapelObj && mapelObj.kitabNama) || '';
-        return { s, defaultCapaian, capaian, capaianArab, nilai, kitab };
+        return { s, defaultCapaian, capaian, capaianArab, capaianSource, journalCount: generated.count, hasJurnal: generated.hasJurnal, nilai, kitab };
       });
 
       if (bulkCapEl && !bulkCapEl.value && sampleJournalBab) bulkCapEl.value = sampleJournalBab;
@@ -1381,12 +1382,24 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
                 <td>
                   <input class="clay-input" data-tn-cap="${idx}" value="${UI.esc(r.capaian)}" placeholder="Bab / Materi" style="margin-bottom:4px;font-size:12.5px">
                   <input class="clay-input" dir="rtl" data-tn-cap-ar="${idx}" value="${UI.esc(r.capaianArab)}" placeholder="الموضوع بالعربية (اختياري)" style="font-size:12px">
+                  <div class="muted" style="font-size:10.5px;margin-top:3px">
+                    ${r.capaianSource === 'manual' ? 'Diedit manual' : (r.hasJurnal ? `Dari jurnal · ${r.journalCount}x kajian` : 'Belum ada jurnal')}
+                    ${r.hasJurnal ? ` · <button class="clay-btn sm ghost" type="button" data-tn-regen="${idx}" style="padding:1px 7px;font-size:10.5px">Generate</button>` : ''}
+                  </div>
                 </td>
                 <td><input class="clay-input" type="number" min="0" max="100" data-tn-nilai="${idx}" value="${r.nilai}" placeholder="85" style="text-align:center;font-weight:700"></td>
               </tr>`).join('')}
             </tbody>
           </table>
         </div>`;
+      wrapEl.querySelectorAll('[data-tn-regen]').forEach(btn => {
+        btn.onclick = () => {
+          const row = currentRows[Number(btn.dataset.tnRegen)];
+          const inp = wrapEl.querySelector(`[data-tn-cap="${btn.dataset.tnRegen}"]`);
+          if (!row || !inp) return;
+          inp.value = row.defaultCapaian;
+        };
+      });
     };
 
     if (ustEl) ustEl.onchange = () => { if (bulkCapEl) bulkCapEl.value = ''; syncControlsAndRender(true); };
@@ -1401,6 +1414,30 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
       el.querySelectorAll('[data-tn-cap]').forEach(inp => { if (capVal) inp.value = capVal; });
       el.querySelectorAll('[data-tn-cap-ar]').forEach(inp => { if (capArVal) inp.value = capArVal; });
       UI.toast('Materi diterapkan ke seluruh santri di daftar ✓', 'success');
+    };
+    el.querySelector('#tn-btn-regen-cap').onclick = () => {
+      const applyRegen = () => {
+        let applied = 0;
+        currentRows.forEach((row, idx) => {
+          if (!row.hasJurnal) return;
+          const inp = el.querySelector(`[data-tn-cap="${idx}"]`);
+          if (inp) { inp.value = row.defaultCapaian; applied++; }
+        });
+        if (bulkCapEl && currentRows.some(r => r.hasJurnal)) {
+          const withJurnal = currentRows.find(r => r.hasJurnal);
+          if (withJurnal) bulkCapEl.value = withJurnal.defaultCapaian;
+        }
+        UI.toast(applied ? `Materi digenerate dari jurnal untuk ${applied} santri ✓` : 'Tidak ada jurnal pada periode ini', applied ? 'success' : 'error');
+      };
+      const manualCount = currentRows.filter((row, idx) => {
+        const inp = el.querySelector(`[data-tn-cap="${idx}"]`);
+        return inp && inp.value.trim() && inp.value.trim() !== row.defaultCapaian;
+      }).length;
+      if (manualCount) {
+        UI.confirmDialog('Generate dari Jurnal', `${manualCount} baris sudah berisi materi editan yang berbeda dari jurnal. Timpa semuanya dengan hasil generate?`, applyRegen);
+      } else {
+        applyRegen();
+      }
     };
 
     syncControlsAndRender(true);

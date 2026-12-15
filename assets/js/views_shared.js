@@ -1715,29 +1715,13 @@ function exportLaporanExcel(filters) {
         || last.mapel || (mapelObj && mapelObj.nama) || key;
       const kitabName = (savedEntry && typeof savedEntry === 'object' && savedEntry.kitab)
         || last.judulKitab || (mapelObj && mapelObj.kitabNama) || '';
-      const babAwal = first.bab || '';
-      const babAkhir = last.bab || '';
-      const babSpan = (babAwal && babAkhir && babAwal !== babAkhir)
-        ? `${babAwal} → ${babAkhir}`
-        : (babAkhir || babAwal);
-      const halAwal = first.halaman || '';
-      const halAkhir = last.halaman || '';
-      const halSpan = halAwal && halAkhir && halAwal !== halAkhir
-        ? `${String(halAwal).split(/[–-]/)[0].trim()}–${String(halAkhir).split(/[–-]/).pop().trim()}`
-        : (halAkhir || halAwal);
-      const halPart = (halAwal || halAkhir) ? `Hal ${halSpan}` : '';
-      const defaultCapaian = [
-        babSpan,
-        list.length ? `${list.length}x kajian${halPart ? ' · ' + halPart : ''}` : ''
-      ].filter(Boolean).join(' · ') || 'Belum ada jurnal materi';
-      const defaultCapaianAr = [
-        babSpan,
-        list.length ? `${toArabicDigits(list.length)} دروس${halSpan ? ' · ص ' + toArabicDigits(halSpan) : ''}` : ''
-      ].filter(Boolean).join(' · ') || 'لم تُسجل دروس بعد';
-      const hasCustomCapaian = !!(savedEntry && typeof savedEntry === 'object' && savedEntry.capaian && savedEntry.capaian !== defaultCapaian);
-      const capaian = (savedEntry && typeof savedEntry === 'object' && savedEntry.capaian)
-        ? savedEntry.capaian
-        : defaultCapaian;
+      const generated = Store.capaianDariJurnal(list);
+      const defaultCapaian = generated.text;
+      const defaultCapaianAr = generated.textAr;
+      const resolved = Store.resolveCapaian(savedEntry, generated);
+      const hasCustomCapaian = resolved.isManual;
+      const capaian = resolved.text;
+      const capaianSource = resolved.source;
       const capaianArab = (savedEntry && typeof savedEntry === 'object' && savedEntry.capaianArab)
         ? String(savedEntry.capaianArab).trim()
         : '';
@@ -1746,7 +1730,7 @@ function exportLaporanExcel(filters) {
       const nilai = (rawNilai !== '' && rawNilai !== null && rawNilai !== undefined && Number.isFinite(numNilai) && numNilai > 0)
         ? Math.round(numNilai)
         : 0;
-      return { key, mapel: mapelName, kitab: kitabName, count: list.length, defaultCapaian, defaultCapaianAr, hasCustomCapaian, capaian, capaianArab, nilai };
+      return { key, mapel: mapelName, kitab: kitabName, count: list.length, defaultCapaian, defaultCapaianAr, hasCustomCapaian, capaian, capaianArab, capaianSource, nilai };
     });
 
     const scoredPrograms = [];
@@ -2741,6 +2725,10 @@ function exportLaporanExcel(filters) {
                 <div style="flex:3;min-width:180px">
                   <label class="field-label" style="font-size:11.5px">Bab / Materi Dicapai</label>
                   <input class="clay-input" data-kajian-capaian="${idx}" value="${UI.esc(k.capaian)}" placeholder="Contoh: Bab 1 s.d. Bab 6">
+                  <div class="muted" style="font-size:11px;margin-top:4px">
+                    ${k.capaianSource === 'manual' ? 'Diedit manual, tidak akan ditimpa jurnal.' : (k.count ? `Otomatis dari jurnal (${k.count}x kajian).` : 'Belum ada jurnal pada periode ini.')}
+                    ${k.count ? ` <button class="clay-btn sm ghost" type="button" data-kajian-regen="${idx}" style="padding:2px 8px">Generate dari jurnal</button>` : ''}
+                  </div>
                 </div>
                 <div style="flex:3;min-width:180px">
                   <label class="field-label" style="font-size:11.5px">Bab / Materi (Arab — Opsional)</label>
@@ -2801,13 +2789,15 @@ function exportLaporanExcel(filters) {
               const numVal = rawVal === '' ? 0 : Math.max(0, Math.min(100, Math.round(Number(rawVal) || 0)));
               const capTxt = capInp ? capInp.value.trim() : k.capaian;
               const capArTxt = capArInp ? capArInp.value.trim() : (k.capaianArab || '');
-              nilaiKajian[k.key] = {
+              const capFinal = capTxt || k.defaultCapaian;
+              nilaiKajian[k.key] = Object.assign({}, nilaiKajian[k.key] || {}, {
                 mapel: k.mapel,
                 kitab: k.kitab || '',
-                capaian: capTxt || k.defaultCapaian,
+                capaian: capFinal,
+                capaianSource: capFinal === k.defaultCapaian ? 'auto' : 'manual',
                 capaianArab: capArTxt,
                 nilai: numVal > 0 ? numVal : null
-              };
+              });
             });
             const nilaiUjian = Object.assign({}, (existing && existing.nilaiUjian) || {});
             const currentUstadzObj = isUstadzUser ? Store.findUstadz(myUstadzId) : null;
@@ -2884,6 +2874,15 @@ function exportLaporanExcel(filters) {
         _rpTtdUstadz = '';
         prevEl.innerHTML = '<span class="muted" style="font-size:11px">Belum ada TTD</span>';
       };
+      mEdit.modal.querySelectorAll('[data-kajian-regen]').forEach(btn => {
+        btn.onclick = () => {
+          const meta = kajianMeta[Number(btn.dataset.kajianRegen)];
+          const inp = mEdit.modal.querySelector(`[data-kajian-capaian="${btn.dataset.kajianRegen}"]`);
+          if (!meta || !inp) return;
+          inp.value = meta.k.defaultCapaian;
+          UI.toast(`Materi ${meta.k.mapel} digenerate ulang dari jurnal`, 'success');
+        };
+      });
     }
 
     function buildRaportWaText(info) {
