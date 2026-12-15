@@ -4124,7 +4124,7 @@ const Admin = (() => {
           </div>
         </div>
         <div class="table-wrap mt"><table class="clay-table">
-          <thead><tr><th>Kelas</th><th>Santri</th><th>Ta’lim</th><th>Aksi</th></tr></thead>
+          <thead><tr><th>Kelas</th><th>Santri</th><th>Ta’lim</th><th>Murobbi / Wali Kelas</th><th>Aksi</th></tr></thead>
           <tbody id="kt-kelas-list"></tbody>
         </table></div>
       </div>
@@ -4373,18 +4373,26 @@ const Admin = (() => {
       select.innerHTML = UI.optionsFromList(tingkatList.map(t => ({ v: t, l: t })), 'v', 'l', ktTingkatAktif);
 
       const kelasList = ktTingkatAktif ? Store.kelasOptions(ktTingkatAktif) : [];
+      const ustadzOpts = (Store.get().ustadz || []).filter(u => u && u.status !== 'Nonaktif')
+        .slice().sort((a, b) => String(a.nama).localeCompare(String(b.nama), 'id'));
+      const murobbiSelect = (kelas, currentId) => `<select class="clay-select" data-kt-murobbi="${UI.esc(kelas)}">
+        <option value="">Belum ditugaskan</option>
+        ${UI.optionsFromList(ustadzOpts.map(u => ({ v: u.id, l: u.nama })), 'v', 'l', currentId)}
+      </select>`;
       document.getElementById('kt-kelas-list').innerHTML = kelasList.length
         ? kelasList.map(k => {
             const santris = Store.jumlahSantriKelas(ktTingkatAktif, k);
             const talim = Store.kelasDipakaiDiTalim(ktTingkatAktif, k);
+            const murobbiId = (Store.murobbiKelasMap()[Store.talimClassKey(ktTingkatAktif, k)] || '');
             return `<tr>
               <td><b>Kelas ${UI.esc(k)}</b></td>
               <td>${santris} santri</td>
               <td>${talim ? '<span class="badge green">Dipakai</span>' : '<span class="muted">-</span>'}</td>
+              <td>${murobbiSelect(k, murobbiId)}</td>
               <td><button class="clay-btn sm danger" type="button" data-kt-del-kelas="${UI.esc(k)}">Hapus</button></td>
             </tr>`;
           }).join('')
-        : `<tr><td colspan="4"><div class="empty">Belum ada kelas di tingkat ini.</div></td></tr>`;
+        : `<tr><td colspan="5"><div class="empty">Belum ada kelas di tingkat ini.</div></td></tr>`;
 
       document.getElementById('kt-add-kelas').disabled = !ktTingkatAktif;
       document.querySelectorAll('[data-kt-del-tingkat]').forEach(button => button.onclick = () => {
@@ -4397,6 +4405,8 @@ const Admin = (() => {
         const catatan = [];
         if (terpakai.length) catatan.push(`${terpakai.length} kelas masih dipakai penugasan Ta’lim`);
         if (jumlahSantri) catatan.push(`${jumlahSantri} santri`);
+        const murobbiCount = Object.keys(Store.murobbiKelasMap()).filter(key => key.startsWith(target + '|')).length;
+        if (murobbiCount) catatan.push(`${murobbiCount} penugasan murobbi`);
         UI.confirmDialog('Hapus Tingkat', `Hapus tingkat ${target} beserta ${kelas.length} kelasnya?`
           + (catatan.length ? ' Catatan: ' + catatan.join(', ') + '. Data riwayat tidak dihapus.' : ''), () => {
             Store.hapusTingkat(target);
@@ -4408,15 +4418,22 @@ const Admin = (() => {
         const target = button.dataset.ktDelKelas;
         const santris = Store.jumlahSantriKelas(ktTingkatAktif, target);
         const talim = Store.kelasDipakaiDiTalim(ktTingkatAktif, target);
+        const murobbi = Store.murobbiUntukKelas(ktTingkatAktif, target);
         const catatan = [];
         if (santris) catatan.push(`${santris} santri`);
         if (talim) catatan.push('masih dipakai penugasan Ta’lim');
+        if (murobbi) catatan.push('murobbi: ' + murobbi.nama);
         UI.confirmDialog('Hapus Kelas', `Hapus Kelas ${target} dari tingkat ${ktTingkatAktif}?`
           + (catatan.length ? ' Catatan: ' + catatan.join(', ') + '. Data riwayat tidak dihapus.' : ''), () => {
             Store.hapusKelas(ktTingkatAktif, target);
             renderKelasTingkat();
             UI.toast('Kelas dihapus', 'success');
           });
+      });
+      document.querySelectorAll('[data-kt-murobbi]').forEach(selectEl => selectEl.onchange = () => {
+        const hasil = Store.simpanMurobbiKelas(ktTingkatAktif, selectEl.dataset.ktMurobbi, selectEl.value);
+        if (!hasil.ok) { UI.toast(hasil.msg, 'error'); renderKelasTingkat(); return; }
+        UI.toast(selectEl.value ? 'Murobbi ditetapkan' : 'Penugasan murobbi dihapus', 'success');
       });
     }
     document.getElementById('kt-add-tingkat').onclick = () => {

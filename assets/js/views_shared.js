@@ -1757,6 +1757,10 @@ function exportLaporanExcel(filters) {
       || Store.halaqahForSantri(s).flatMap(h => Store.ustadzIdsForHalaqah(h).map(id => Store.findUstadz(id))).find(Boolean)
       || null;
     const cfg = db.settings || {};
+    const murobbi = Store.murobbiUntukSantri ? Store.murobbiUntukSantri(s) : null;
+    const murobbiLabel = murobbi ? (murobbi.nama || '') : '';
+    const murobbiLabelArab = murobbi ? ((murobbi.namaArab || '').trim() || murobbiLabel) : '';
+    const murobbiTtd = UI.safeUrl((murobbi && murobbi.ttd) || '');
     const ustadzTtd = UI.safeUrl((saved && saved.ttdUstadz) || (primaryUstadz && primaryUstadz.ttd) || '');
     const pimpinanTtd = UI.safeUrl(cfg.ttdPimpinan || '');
     const capLembaga = UI.safeUrl(cfg.capLembaga || '');
@@ -1784,6 +1788,7 @@ function exportLaporanExcel(filters) {
       ustadzLabel: ustadzList.join(', ') || '-',
       ustadzLabelArab: ustadzListArab.join('، ') || (ustadzList.join(', ') || '-'),
       ustadzTtd,
+      murobbi, murobbiLabel, murobbiLabelArab, murobbiTtd,
       pimpinanTtd,
       capLembaga
     };
@@ -2039,29 +2044,47 @@ function exportLaporanExcel(filters) {
 
     const waliIdName = s.namaWali || '( .............................. )';
     const ustIdName = info.ustadzLabel !== '-' ? info.ustadzLabel : '( .............................. )';
+    const murobbiIdName = info.murobbiLabel || '( .............................. )';
+    const blankName = '( .............................. )';
     const signs = [
       {
+        key: 'wali',
         idTop: 'Mengetahui,', arTop: 'يعتمد،',
         idRole: 'Orang Tua / Wali Santri', arRole: isFemale ? 'ولي أمر الطالبة' : 'ولي أمر الطالب',
         name: isRtl ? waliNameAr : waliIdName,
         nameAr: (s.namaWaliArab || '').trim(),
         ttdUrl: '', capUrl: ''
-      },
+      }
+    ];
+    // Murobbi berperan sebagai wali kelas: ikut menandatangani raport kelas binaannya.
+    if (info.murobbi) {
+      signs.push({
+        key: 'murobbi',
+        idTop: '', arTop: '',
+        idRole: 'Murobbi / Wali Kelas', arRole: 'المربي / ولي الفصل',
+        name: isRtl ? (info.murobbiLabelArab || murobbiIdName) : murobbiIdName,
+        nameAr: isRtl ? '' : (String((info.murobbi && info.murobbi.namaArab) || '').trim()),
+        ttdUrl: info.murobbiTtd, capUrl: ''
+      });
+    }
+    signs.push(
       {
+        key: 'ustadz',
         idTop: '', arTop: '',
         idRole: 'Ustadz Pembimbing', arRole: 'الأستاذ المشرف',
-        name: isRtl ? (ustadzArStr !== '-' ? ustadzArStr : '( .............................. )') : ustIdName,
+        name: isRtl ? (ustadzArStr !== '-' ? ustadzArStr : blankName) : ustIdName,
         nameAr: ustadzArStr !== info.ustadzLabel && ustadzArStr !== '-' ? ustadzArStr : '',
         ttdUrl: info.ustadzTtd, capUrl: ''
       },
       {
+        key: 'pimpinan',
         idTop: tglTtdId, arTop: tglTtdAr,
         idRole: jabPimpinan, arRole: jabAr,
         name: isRtl ? namaPimpinanAr : namaPimpinan,
         nameAr: (cfg.namaPimpinanArab || '').trim(),
         ttdUrl: info.pimpinanTtd, capUrl: info.capLembaga
       }
-    ];
+    );
 
     const instId = cfg.namaLembaga || 'Lembaga Tahfidz';
     const instAr = (cfg.namaLembagaArab || '').trim();
@@ -2499,6 +2522,8 @@ function exportLaporanExcel(filters) {
       margin: normalizeRaportMargin(cfg.raportMargin),
       ustadzId: opt.isUstadzScope ? '' : (opt.ustadzId || ''),
       halaqahId: opt.halaqahId || '',
+      tingkat: '',
+      kelas: '',
       cari: '',
       includeAttendance: cfg.raportSertakanKehadiran !== false
     };
@@ -2573,6 +2598,17 @@ function exportLaporanExcel(filters) {
       return u.halaqah ? halaqahOpts.filter(h => h.nama === u.halaqah) : [];
     };
     const visibleHalaqahOpts = () => halaqahForUstadz(state.ustadzId);
+    // Nilai kelas memakai talimClassKey (tingkat|kelas) supaya nama kelas yang
+    // sama di dua tingkat tidak tertukar saat dipakai filter raport.
+    const kelasFilterOptions = () => {
+      const tingkatList = state.tingkat ? [state.tingkat] : Store.tingkatOptions();
+      const out = [];
+      tingkatList.forEach(t => Store.kelasOptions(t).forEach(k => out.push({
+        v: Store.talimClassKey(t, k),
+        l: state.tingkat ? ('Kelas ' + k) : (t + ' · ' + k)
+      })));
+      return out;
+    };
     container.innerHTML = `
       ${previewStyle}
       <div class="clay-card mb">
@@ -2590,6 +2626,8 @@ function exportLaporanExcel(filters) {
           <div>${UI.field('Sampai Tanggal', `<input type="date" class="clay-input" id="rp-sampai" value="${state.sampai}">`)}</div>
           ${(!isWali && !opt.isUstadzScope) ? `<div>${UI.field('Ustadz Pengampu', `<select class="clay-select" id="rp-ust"><option value="">Semua Ustadz</option>${UI.optionsFromList(ustadzOpts, 'id', 'nama', state.ustadzId)}</select>`)}</div>` : ''}
           ${!isWali ? `<div>${UI.field('Halaqah', `<select class="clay-select" id="rp-hal"><option value="">${opt.isUstadzScope ? 'Semua Halaqah Saya' : 'Semua Halaqah'}</option>${UI.optionsFromList(visibleHalaqahOpts(), 'id', 'nama', state.halaqahId)}</select>`)}</div>` : ''}
+          ${!isWali ? `<div>${UI.field('Tingkat', `<select class="clay-select" id="rp-tingkat"><option value="">Semua Tingkat</option>${UI.optionsFromList(Store.tingkatOptions().map(v => ({ v, l: v })), 'v', 'l', state.tingkat)}</select>`)}</div>` : ''}
+          ${!isWali ? `<div>${UI.field('Kelas', `<select class="clay-select" id="rp-kelas"><option value="">Semua Kelas</option>${UI.optionsFromList(kelasFilterOptions(), 'v', 'l', state.kelas)}</select>`)}</div>` : ''}
         </div>
         <div class="rp-format-strip">
           <div>${UI.field('Model Raport', `<select class="clay-select" id="rp-model">${UI.optionsFromList(RAPORT_MODEL_OPTIONS, 'v', 'l', state.model)}</select>`)}</div>
@@ -2627,6 +2665,8 @@ function exportLaporanExcel(filters) {
     const mgLeftEl = container.querySelector('#rp-mg-left');
     const ustEl = container.querySelector('#rp-ust');
     const halEl = container.querySelector('#rp-hal');
+    const tingkatEl = container.querySelector('#rp-tingkat');
+    const kelasEl = container.querySelector('#rp-kelas');
     const cariEl = container.querySelector('#rp-cari');
     const attEl = container.querySelector('#rp-sertakan-kehadiran');
     const bodyEl = container.querySelector('#rp-body');
@@ -2644,6 +2684,8 @@ function exportLaporanExcel(filters) {
       return allSantri
         .filter(s => !ustHalaqahs || ustHalaqahs.some(h => Store.santriHasHalaqah(s, h)))
         .filter(s => !targetH || Store.santriHasHalaqah(s, targetH))
+        .filter(s => !state.tingkat || Store.tingkatForSantri(s) === state.tingkat)
+        .filter(s => !state.kelas || Store.talimClassKey(Store.tingkatForSantri(s), Store.kelasForSantri(s)) === state.kelas)
         .filter(s => !term || s.nama.toLowerCase().includes(term) || String(s.nis || '').includes(term))
         .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
     }
@@ -3058,13 +3100,17 @@ function exportLaporanExcel(filters) {
       const fontsWait = (d.model !== 'model1' && document.fonts && document.fonts.ready)
         ? Promise.race([document.fonts.ready.catch(() => {}), new Promise(res => setTimeout(res, 1000))])
         : Promise.resolve();
-      const [logoImg, ustTtdImg, pimTtdImg, capImg] = await Promise.all([
+      const [logoImg, ustTtdImg, murobbiTtdImg, pimTtdImg, capImg] = await Promise.all([
         loadCanvasImage(cfg.logo),
         loadCanvasImage(info.ustadzTtd),
+        loadCanvasImage(info.murobbiTtd),
         loadCanvasImage(info.pimpinanTtd),
         loadCanvasImage(info.capLembaga),
         fontsWait
       ]);
+      // TTD ditentukan dari peran blok tanda tangan, bukan dari urutan, karena
+      // blok Murobbi/Wali Kelas hanya muncul saat kelas punya penugasan.
+      const ttdForSign = sc => ({ murobbi: murobbiTtdImg, ustadz: ustTtdImg, pimpinan: pimTtdImg }[sc.key] || null);
       const W = 1240, pad = 74, innerW = W - pad * 2;
       const tmp = document.createElement('canvas');
       const ctx0 = tmp.getContext('2d');
@@ -3337,10 +3383,9 @@ function exportLaporanExcel(filters) {
         y += hRek;
 
         y += 48;
-        drawSignBlock(ctx, d.signs.map((sc, i) => ({
+        drawSignBlock(ctx, d.signs.map(sc => ({
           top: sc.idTop, role: sc.idRole, name: sc.name,
-          ttd: i === 1 ? ustTtdImg : (i === 2 ? pimTtdImg : null),
-          cap: i === 2 ? capImg : null
+          ttd: ttdForSign(sc), cap: sc.key === 'pimpinan' ? capImg : null
         })), y, colW, false);
 
         return { canvas, linkName };
@@ -3720,10 +3765,9 @@ function exportLaporanExcel(filters) {
         });
 
         y += 44;
-        drawSignBlock(ctx, d.signs.map((sc, i) => ({
+        drawSignBlock(ctx, d.signs.map(sc => ({
           top: sc.idTop, arTop: sc.arTop, role: sc.idRole, arRole: sc.arRole, name: sc.name, arName: sc.nameAr,
-          ttd: i === 1 ? ustTtdImg : (i === 2 ? pimTtdImg : null),
-          cap: i === 2 ? capImg : null
+          ttd: ttdForSign(sc), cap: sc.key === 'pimpinan' ? capImg : null
         })), y, colW, false);
 
         return { canvas, linkName };
@@ -3908,10 +3952,9 @@ function exportLaporanExcel(filters) {
       });
 
       y += 48;
-      drawSignBlock(ctx, d.signs.map((sc, i) => ({
+      drawSignBlock(ctx, d.signs.map(sc => ({
         top: sc.arTop, role: sc.arRole, name: sc.name,
-        ttd: i === 1 ? ustTtdImg : (i === 2 ? pimTtdImg : null),
-        cap: i === 2 ? capImg : null
+        ttd: ttdForSign(sc), cap: sc.key === 'pimpinan' ? capImg : null
       })), y, colW, true);
 
       return { canvas, linkName };
@@ -3927,6 +3970,10 @@ function exportLaporanExcel(filters) {
     }
 
     function bulkScopeSlug() {
+      if (state.kelas) {
+        const k = Store.talimClassFromKey(state.kelas);
+        return safeFilename((k.tingkat || '') + '-' + (k.kelas || ''));
+      }
       const targetH = state.halaqahId ? Store.findHalaqahById(state.halaqahId) : null;
       if (targetH) return safeFilename(targetH.nama);
       if (state.ustadzId) {
@@ -4264,6 +4311,13 @@ function exportLaporanExcel(filters) {
       paint();
     };
     if (halEl) halEl.onchange = () => { state.halaqahId = halEl.value; paint(); };
+    if (tingkatEl) tingkatEl.onchange = () => {
+      state.tingkat = tingkatEl.value;
+      state.kelas = '';
+      if (kelasEl) kelasEl.innerHTML = `<option value="">Semua Kelas</option>${UI.optionsFromList(kelasFilterOptions(), 'v', 'l', '')}`;
+      paint();
+    };
+    if (kelasEl) kelasEl.onchange = () => { state.kelas = kelasEl.value; paint(); };
     if (cariEl) bindSearchInput(cariEl, () => { state.cari = cariEl.value; paint(); });
     if (attEl) attEl.onchange = () => {
       const on = !!attEl.checked;

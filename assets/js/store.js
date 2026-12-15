@@ -186,7 +186,7 @@ const Store = (() => {
         sppNominal: 100000, sppJatuhTempo: 10,
         subscription: { status: 'active', billingDate: '', validUntil: '', graceDays: 7, nominal: 0, note: '' },
         tingkat: DEFAULT_TINGKAT.slice(), kelasPerTingkat: defaultKelasPerTingkat(), talimMapel: [],
-        talimMalam: { ustadzIds: [], judulKitab: '', bab: '' },
+        talimMalam: { ustadzIds: [], judulKitab: '', bab: '' }, murobbiKelas: {},
         juzOrder: [30,29,28,27,26,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25],
         notifActive: true, notifMaxPerDay: 3, notifWali: true, notifUstadz: true,
         notifAbsensiWali: true, notifAbsensiPeriode: 'harian',
@@ -906,6 +906,17 @@ const Store = (() => {
     settings.talimMalam.ustadzIds = Array.isArray(settings.talimMalam.ustadzIds) ? settings.talimMalam.ustadzIds.filter(Boolean) : [];
     settings.talimMalam.judulKitab = String(settings.talimMalam.judulKitab || '');
     settings.talimMalam.bab = String(settings.talimMalam.bab || '');
+    // Murobbi / wali kelas per kelas: { "SD|5A": "ustadz_id" }. Kunci memakai
+    // talimClassKey agar sama dengan penugasan Ta'lim dan filter raport.
+    if (!settings.murobbiKelas || typeof settings.murobbiKelas !== 'object' || Array.isArray(settings.murobbiKelas)) {
+      settings.murobbiKelas = {};
+    }
+    const murobbiMap = {};
+    Object.keys(settings.murobbiKelas).forEach(key => {
+      const id = String(settings.murobbiKelas[key] || '').trim();
+      if (key && id) murobbiMap[key] = id;
+    });
+    settings.murobbiKelas = murobbiMap;
     if (!Array.isArray(settings.liburLembaga)) settings.liburLembaga = [];
     settings.liburLembaga = settings.liburLembaga.filter(item => item && item.tanggal);
     if (!settings.waReportContent || typeof settings.waReportContent !== 'object' || Array.isArray(settings.waReportContent)) {
@@ -1081,6 +1092,9 @@ const Store = (() => {
     normalizeSettings();
     db.settings.tingkat = db.settings.tingkat.filter(item => item !== nama);
     delete db.settings.kelasPerTingkat[nama];
+    Object.keys(db.settings.murobbiKelas).forEach(key => {
+      if (key.startsWith(nama + '|')) delete db.settings.murobbiKelas[key];
+    });
     save();
     return { ok: true };
   }
@@ -1103,6 +1117,45 @@ const Store = (() => {
     normalizeSettings();
     const list = Array.isArray(db.settings.kelasPerTingkat[tingkat]) ? db.settings.kelasPerTingkat[tingkat] : [];
     db.settings.kelasPerTingkat[tingkat] = list.filter(item => item !== kelas);
+    delete db.settings.murobbiKelas[talimClassKey(tingkat, kelas)];
+    save();
+    return { ok: true };
+  }
+
+  /* ---------------- Murobbi / wali kelas per kelas ---------------- */
+  function murobbiKelasMap() {
+    normalizeSettings();
+    return db.settings.murobbiKelas || {};
+  }
+  function murobbiUntukKelas(tingkat, kelas) {
+    const key = talimClassKey(tingkat, kelas);
+    if (!key || key === '|') return null;
+    const id = murobbiKelasMap()[key];
+    return id ? (findUstadz(id) || null) : null;
+  }
+  function murobbiUntukSantri(santri) {
+    if (!santri) return null;
+    return murobbiUntukKelas(tingkatForSantri(santri), kelasForSantri(santri));
+  }
+  function simpanMurobbiKelas(tingkat, kelas, ustadzId) {
+    const t = String(tingkat || '').trim();
+    const k = String(kelas || '').trim();
+    if (!t || !k) return { ok: false, msg: 'Tingkat dan kelas wajib dipilih.' };
+    normalizeSettings();
+    const id = String(ustadzId || '').trim();
+    const key = talimClassKey(t, k);
+    if (!id) {
+      delete db.settings.murobbiKelas[key];
+    } else {
+      if (!findUstadz(id)) return { ok: false, msg: 'Ustadz tidak ditemukan.' };
+      db.settings.murobbiKelas[key] = id;
+    }
+    save();
+    return { ok: true };
+  }
+  function hapusMurobbiKelas(tingkat, kelas) {
+    normalizeSettings();
+    delete db.settings.murobbiKelas[talimClassKey(tingkat, kelas)];
     save();
     return { ok: true };
   }
@@ -2091,6 +2144,7 @@ const Store = (() => {
     activeProgramsForSantri, enabledPrograms, halaqahForSantriProgram, halaqahForSantri, santriHasProgram, santriHasHalaqah, programsForSantriHalaqah, configureSantriPrograms, programSummaryForSantri, halaqahSummaryForSantri,
     tingkatOptions, kelasOptions, tingkatForSantri, kelasForSantri, normalizeSantriEducation, kelasLabel, educationLabel,
     simpanTingkat, hapusTingkat, simpanKelas, hapusKelas, tingkatAda, kelasDipakaiDiTalim, jumlahSantriKelas, naturalKelasSort,
+    murobbiKelasMap, murobbiUntukKelas, murobbiUntukSantri, simpanMurobbiKelas, hapusMurobbiKelas,
     uploadKitab, talimMapel, findTalimMapel, talimClassKey, talimClassFromKey, talimClassLabel, talimAssignmentsForUstadz, talimTeachersForSantriMapel, talimMalamSettings, jurnalTalimForSantri, capaianDariJurnal, resolveCapaian, TALIM_SESI, TALIM_SESI_ALIASES, isTalimSesi, search,
     waSend, waLog, waReady, waAutoEnabled, waSendWali, waNomorWali, waCleanPhone, healWaliRelations, waStatus, waQrDataUrl, waLogServer,
     waAutoTriggerSettings, waReportContentSettings, waAutoHour, waAutoReminder, waQueueStatus, waStopQueue, waLogout, waPreviewTest, waSendTestRecap, waAbsensiMessage,

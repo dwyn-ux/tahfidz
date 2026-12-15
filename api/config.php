@@ -625,6 +625,7 @@ function getSettings(): array {
     $merged['raportSertakanKehadiran'] = normalizeBoolSetting($merged['raportSertakanKehadiran'] ?? null, true);
     $merged['ujianMode'] = normalizeUjianMode($merged['ujianMode'] ?? 'halaqah');
     $merged['halaqahUjian'] = normalizeHalaqahUjian($merged['halaqahUjian'] ?? []);
+    $merged['murobbiKelas'] = normalizeMurobbiKelas($merged['murobbiKelas'] ?? []);
     return $merged;
 }
 function saveSettings(array $s) {
@@ -638,6 +639,7 @@ function saveSettings(array $s) {
     $s['raportSertakanKehadiran'] = normalizeBoolSetting($s['raportSertakanKehadiran'] ?? null, true);
     $s['ujianMode'] = normalizeUjianMode($s['ujianMode'] ?? 'halaqah');
     $s['halaqahUjian'] = normalizeHalaqahUjian($s['halaqahUjian'] ?? []);
+    $s['murobbiKelas'] = normalizeMurobbiKelas($s['murobbiKelas'] ?? []);
     $data = json_encode($s, JSON_UNESCAPED_UNICODE);
     $stmt = pdo()->prepare(upsertSQL('settings', ['id', 'data']));
     $stmt->execute([1, $data]);
@@ -677,6 +679,19 @@ function normalizeHalaqahUjian($raw): array {
             'ruangan' => trim((string)($item['ruangan'] ?? '')),
             'jadwal' => trim((string)($item['jadwal'] ?? '')),
         ];
+    }
+    return $out;
+}
+// Penugasan murobbi per kelas: { "SD|5A": "ustadz_id", ... }.
+// Kunci memakai talimClassKey (tingkat|kelas) agar sama dengan penugasan Ta'lim.
+function normalizeMurobbiKelas($raw): array {
+    if (!is_array($raw)) return [];
+    $out = [];
+    foreach ($raw as $key => $value) {
+        if (!is_string($key) || $key === '') continue;
+        $id = is_string($value) ? trim($value) : '';
+        if ($id === '') continue;
+        $out[$key] = $id;
     }
     return $out;
 }
@@ -743,6 +758,7 @@ function defaultSettings(): array {
         ],
         'talimMapel' => [],
         'talimMalam' => ['ustadzIds' => [], 'judulKitab' => '', 'bab' => ''],
+        'murobbiKelas' => [],
         // Kalender libur lembaga: [{ tanggal, keterangan, sesi: 'semua'|[...] }]
         'liburLembaga' => [],
         'notifActive' => true,
