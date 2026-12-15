@@ -2042,22 +2042,32 @@ function exportLaporanExcel(filters) {
       }
     ];
 
-    const waliIdName = s.namaWali || '( .............................. )';
-    const ustIdName = info.ustadzLabel !== '-' ? info.ustadzLabel : '( .............................. )';
-    const murobbiIdName = info.murobbiLabel || '( .............................. )';
     const blankName = '( .............................. )';
+    const waliIdName = s.namaWali || blankName;
+    const ustIdName = info.ustadzLabel !== '-' ? info.ustadzLabel : blankName;
+    const murobbiIdName = info.murobbiLabel || blankName;
+    // Susunan cetak: kiri Orang Tua, tengah Mudir, kanan Murobbi.
+    // Semua blok sengaja tanpa baris tanggal supaya jabatan sejajar; tanggal
+    // diletakkan di kop kanan, tepat di bawah alamat lembaga.
     const signs = [
       {
         key: 'wali',
-        idTop: 'Mengetahui,', arTop: 'يعتمد،',
+        idTop: '', arTop: '',
         idRole: 'Orang Tua / Wali Santri', arRole: isFemale ? 'ولي أمر الطالبة' : 'ولي أمر الطالب',
         name: isRtl ? waliNameAr : waliIdName,
         nameAr: (s.namaWaliArab || '').trim(),
         ttdUrl: '', capUrl: ''
       }
     ];
-    // Murobbi berperan sebagai wali kelas: ikut menandatangani raport kelas binaannya.
     if (info.murobbi) {
+      signs.push({
+        key: 'pimpinan',
+        idTop: 'Mengetahui,', arTop: 'يعتمد،',
+        idRole: jabPimpinan, arRole: jabAr,
+        name: isRtl ? namaPimpinanAr : namaPimpinan,
+        nameAr: (cfg.namaPimpinanArab || '').trim(),
+        ttdUrl: info.pimpinanTtd, capUrl: info.capLembaga
+      });
       signs.push({
         key: 'murobbi',
         idTop: '', arTop: '',
@@ -2066,25 +2076,27 @@ function exportLaporanExcel(filters) {
         nameAr: isRtl ? '' : (String((info.murobbi && info.murobbi.namaArab) || '').trim()),
         ttdUrl: info.murobbiTtd, capUrl: ''
       });
-    }
-    signs.push(
-      {
+    } else {
+      signs.push({
         key: 'ustadz',
         idTop: '', arTop: '',
         idRole: 'Ustadz Pembimbing', arRole: 'الأستاذ المشرف',
         name: isRtl ? (ustadzArStr !== '-' ? ustadzArStr : blankName) : ustIdName,
         nameAr: ustadzArStr !== info.ustadzLabel && ustadzArStr !== '-' ? ustadzArStr : '',
         ttdUrl: info.ustadzTtd, capUrl: ''
-      },
-      {
+      });
+      signs.push({
         key: 'pimpinan',
-        idTop: tglTtdId, arTop: tglTtdAr,
+        idTop: 'Mengetahui,', arTop: 'يعتمد،',
         idRole: jabPimpinan, arRole: jabAr,
         name: isRtl ? namaPimpinanAr : namaPimpinan,
         nameAr: (cfg.namaPimpinanArab || '').trim(),
         ttdUrl: info.pimpinanTtd, capUrl: info.capLembaga
-      }
-    );
+      });
+    }
+    // Model 3 memakai urutan RTL, jadi dibalik agar urutan visual tetap
+    // kiri Orang Tua – tengah Mudir – kanan Murobbi.
+    if (isRtl) signs.reverse();
 
     const instId = cfg.namaLembaga || 'Lembaga Tahfidz';
     const instAr = (cfg.namaLembagaArab || '').trim();
@@ -2098,6 +2110,8 @@ function exportLaporanExcel(filters) {
       instNameAr: instAr,
       instAddr: isRtl ? (addrAr || addrId) : addrId,
       instAddrAr: addrAr,
+      tglTtd: tglTtdId,
+      tglTtdAr: tglTtdAr,
       titleId: 'RAPORT HASIL BELAJAR TAHFIDZ AL-QUR’AN',
       titleAr: 'كشف نتائج دراسة وتحفيظ القرآن الكريم',
       metaPairs,
@@ -2130,9 +2144,10 @@ function exportLaporanExcel(filters) {
         <section class="raport-sheet">
           <div class="rp-header">
             ${d.logoUrl ? `<img class="rp-logo" src="${UI.esc(d.logoUrl)}" alt="Logo">` : ''}
-            <div>
+            <div style="flex:1">
               <div class="rp-inst">${UI.esc(d.instName)}</div>
               <div class="rp-addr">${UI.esc(d.instAddr)}</div>
+              ${d.tglTtd ? `<div class="rp-ttd-date" style="text-align:right;font-size:8.5pt;margin-top:2px">${UI.esc(d.tglTtd)}</div>` : ''}
             </div>
           </div>
           <div class="rp-doc-title">
@@ -2232,6 +2247,7 @@ function exportLaporanExcel(filters) {
               ${d.instNameAr ? `<div class="rp-ar-sub" dir="rtl" style="font-weight:700;text-align:left">${UI.esc(d.instNameAr)}</div>` : ''}
               <div class="rp-addr">${UI.esc(d.instAddr)}</div>
               ${d.instAddrAr ? `<div class="rp-ar-sub" dir="rtl" style="text-align:left;font-size:11.5px">${UI.esc(d.instAddrAr)}</div>` : ''}
+              ${d.tglTtd ? `<div class="rp-ttd-date" style="text-align:right;font-size:8.5pt;margin-top:2px">${UI.esc(d.tglTtd)}</div>` : ''}
             </div>
           </div>
           <div class="rp-doc-title">
@@ -2323,6 +2339,7 @@ function exportLaporanExcel(filters) {
           <div style="flex:1">
             <div class="rp-inst">${UI.esc(d.instName)}</div>
             <div class="rp-addr">${UI.esc(d.instAddr)}</div>
+            ${d.tglTtdAr ? `<div class="rp-ttd-date" dir="rtl" style="text-align:right;font-size:9pt;margin-top:2px">${UI.esc(d.tglTtdAr)}</div>` : ''}
           </div>
         </div>
         <div class="rp-doc-title">
@@ -3257,6 +3274,7 @@ function exportLaporanExcel(filters) {
         const maxSignNameLines = Math.max(
           wrapCanvasLines(ctx0, s.namaWali || '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, info.ustadzLabel !== '-' ? info.ustadzLabel : '( .............................. )', colW - 24).length,
+          wrapCanvasLines(ctx0, info.murobbiLabel || '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
         );
         const contentH = 228 + totalMetaH + (totalProgH + 116) + (attRowsCount ? 82 + attRowsCount * 38 : 0) + (84 + hCatEst + hRekEst) + (180 + maxSignNameLines * 22 + 48);
@@ -3281,6 +3299,12 @@ function exportLaporanExcel(filters) {
         canvasText(ctx, String(d.instName).toUpperCase(), textX, y + 28, W - pad - textX);
         ctx.font = `400 17px ${fontSans}`;
         canvasText(ctx, d.instAddr, textX, y + 56, W - pad - textX);
+        if (d.tglTtd) {
+          ctx.font = `400 15px ${fontSans}`;
+          ctx.textAlign = 'right';
+          canvasText(ctx, d.tglTtd, W - pad, y + 56, W - pad - textX);
+          ctx.textAlign = 'left';
+        }
         y += 88;
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
@@ -3459,6 +3483,7 @@ function exportLaporanExcel(filters) {
         const maxSignNameLines = Math.max(
           wrapCanvasLines(ctx0, s.namaWali || '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, info.ustadzLabel !== '-' ? info.ustadzLabel : '( .............................. )', colW - 24).length,
+          wrapCanvasLines(ctx0, info.murobbiLabel || '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
         );
         const kopExtraH = (d.instNameAr ? 24 : 0) + (d.instAddrAr ? 20 : 0);
@@ -3503,6 +3528,12 @@ function exportLaporanExcel(filters) {
           canvasText(ctx, d.instAddrAr, textX, ky, W - pad - textX);
           ctx.direction = 'ltr';
           ky += 22;
+        }
+        if (d.tglTtd) {
+          ctx.font = `400 15px ${fontSans}`;
+          ctx.textAlign = 'right';
+          canvasText(ctx, d.tglTtd, W - pad, ky - 22, W - pad - textX);
+          ctx.textAlign = 'left';
         }
         y = Math.max(y + 92, ky + 6);
         ctx.lineWidth = 3;
@@ -3807,6 +3838,7 @@ function exportLaporanExcel(filters) {
       const maxSignNameLines = Math.max(
         wrapCanvasLines(ctx0, s.namaWali || '( .............................. )', colW - 24).length,
         wrapCanvasLines(ctx0, info.ustadzLabel !== '-' ? info.ustadzLabel : '( .............................. )', colW - 24).length,
+        wrapCanvasLines(ctx0, info.murobbiLabel || '( .............................. )', colW - 24).length,
         wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
       );
       const contentH = 235 + totalMetaH + (totalProgH + 110) + (attRowsCount ? 86 + attRowsCount * 42 : 0) + (86 + totalClosingH) + (190 + maxSignNameLines * 24 + 48);
@@ -3834,6 +3866,10 @@ function exportLaporanExcel(filters) {
       canvasText(ctx, d.instName, textRight, y + 28, textRight - pad);
       ctx.font = `400 18px ${fontAr}`;
       canvasText(ctx, d.instAddr, textRight, y + 56, textRight - pad);
+      if (d.tglTtdAr) {
+        ctx.font = `400 15px ${fontAr}`;
+        canvasText(ctx, d.tglTtdAr, textRight, y + 78, textRight - pad);
+      }
       y += 88;
       ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
