@@ -2012,8 +2012,7 @@ function exportLaporanExcel(filters) {
     const waliIdName = blankName;
     const murobbiIdName = info.murobbiLabel || blankName;
     // Susunan cetak: kiri Orang Tua, tengah Mudir, kanan Murobbi.
-    // Semua blok sengaja tanpa baris tanggal supaya jabatan sejajar; tanggal
-    // diletakkan di kop kanan, tepat di bawah alamat lembaga.
+    // Tanggal diletakkan di bawah, tepat di atas blok tanda tangan (sejajar Murobbi).
     const signs = [
       {
         key: 'wali',
@@ -2093,7 +2092,6 @@ function exportLaporanExcel(filters) {
             <div style="flex:1">
               <div class="rp-inst">${UI.esc(d.instName)}</div>
               <div class="rp-addr">${UI.esc(d.instAddr)}</div>
-              ${d.tglTtd ? `<div class="rp-ttd-date" style="text-align:right;font-size:8.5pt;margin-top:2px">${UI.esc(d.tglTtd)}</div>` : ''}
             </div>
           </div>
           <div class="rp-doc-title">
@@ -2143,7 +2141,7 @@ function exportLaporanExcel(filters) {
                 ${d.closingRows.map(cr => `<tr><td style="width:170px"><b>${UI.esc(cr.idLabel)}</b></td><td${cr.multiline ? ' style="white-space:pre-line"' : ''}>${UI.esc(cr.val)}</td></tr>`).join('')}
               </tbody>
             </table>
-
+            ${d.tglTtd ? `<div class="rp-sign-date">${UI.esc(d.tglTtd)}</div>` : ''}
             <div class="rp-signs">
               ${d.signs.map(sc => `
                 <div class="rp-sign">
@@ -2190,10 +2188,9 @@ function exportLaporanExcel(filters) {
             ${d.logoUrl ? `<img class="rp-logo" src="${UI.esc(d.logoUrl)}" alt="Logo">` : ''}
             <div style="flex:1">
               <div class="rp-inst">${UI.esc(d.instName)}</div>
-              ${d.instNameAr ? `<div class="rp-ar-sub" dir="rtl" style="font-weight:700;text-align:left">${UI.esc(d.instNameAr)}</div>` : ''}
+              ${d.instNameAr ? `<div class="rp-ar-sub" dir="rtl" style="font-weight:700;text-align:center">${UI.esc(d.instNameAr)}</div>` : ''}
               <div class="rp-addr">${UI.esc(d.instAddr)}</div>
-              ${d.instAddrAr ? `<div class="rp-ar-sub" dir="rtl" style="text-align:left;font-size:11.5px">${UI.esc(d.instAddrAr)}</div>` : ''}
-              ${d.tglTtd ? `<div class="rp-ttd-date" style="text-align:right;font-size:8.5pt;margin-top:2px">${UI.esc(d.tglTtd)}</div>` : ''}
+              ${d.instAddrAr ? `<div class="rp-ar-sub" dir="rtl" style="text-align:center;font-size:11.5px">${UI.esc(d.instAddrAr)}</div>` : ''}
             </div>
           </div>
           <div class="rp-doc-title">
@@ -2251,7 +2248,7 @@ function exportLaporanExcel(filters) {
                 ${d.closingRows.map(cr => `<tr><td style="width:190px"><b>${UI.esc(cr.idLabel)}</b><div class="rp-ar-sub" dir="rtl">${UI.esc(cr.arLabel)}</div></td><td${cr.multiline ? ' style="white-space:pre-line"' : ''}><div>${UI.esc(cr.valId)}</div>${cr.valAr ? `<div class="rp-ar-cap" dir="rtl">${UI.esc(cr.valAr)}</div>` : ''}</td></tr>`).join('')}
               </tbody>
             </table>
-
+            ${d.tglTtd ? `<div class="rp-sign-date">${UI.esc(d.tglTtd)}</div>` : ''}
             <div class="rp-signs">
               ${d.signs.map(sc => `
                 <div class="rp-sign">
@@ -2285,7 +2282,6 @@ function exportLaporanExcel(filters) {
           <div style="flex:1">
             <div class="rp-inst">${UI.esc(d.instName)}</div>
             <div class="rp-addr">${UI.esc(d.instAddr)}</div>
-            ${d.tglTtdAr ? `<div class="rp-ttd-date" dir="rtl" style="text-align:right;font-size:9pt;margin-top:2px">${UI.esc(d.tglTtdAr)}</div>` : ''}
           </div>
         </div>
         <div class="rp-doc-title">
@@ -2335,7 +2331,7 @@ function exportLaporanExcel(filters) {
               ${d.closingRows.map(cr => `<tr><td style="width:170px"><b>${UI.esc(cr.arLabel)}</b></td><td${cr.multiline ? ' style="white-space:pre-line"' : ''}>${UI.esc(cr.val)}</td></tr>`).join('')}
             </tbody>
           </table>
-
+          ${d.tglTtdAr ? `<div class="rp-sign-date" dir="rtl">${UI.esc(d.tglTtdAr)}</div>` : ''}
           <div class="rp-signs">
             ${d.signs.map(sc => `
               <div class="rp-sign">
@@ -2383,10 +2379,10 @@ function exportLaporanExcel(filters) {
           .raport-sheet { page-break-after: always; break-after: page; color: #000; }
           .raport-sheet:last-child { page-break-after: auto; break-after: auto; }
           .raport-sheet.rp-rtl { direction: rtl; text-align: right; font-family: 'Amiri', 'Traditional Arabic', Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; }
-          .rp-header { display: flex; align-items: center; gap: 10px; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 10px; }
+          .rp-header { display: flex; align-items: center; gap: 10px; border-bottom: 4px double #000; padding-bottom: 8px; margin-bottom: 10px; }
           .rp-logo { width: 46px; height: 46px; object-fit: contain; }
-          .rp-inst { font-size: 12.5pt; font-weight: 700; text-transform: uppercase; color: #000; }
-          .rp-addr { font-size: 8pt; color: #000; }
+          .rp-inst { font-size: 13.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; text-align: center; color: #000; }
+          .rp-addr { font-size: 8.5pt; text-align: center; color: #000; }
           .rp-doc-title { text-align: center; margin: 2px 0 11px; }
           .rp-title { font-size: 11pt; font-weight: 700; letter-spacing: 0.35px; color: #000; margin: 0; }
           .rp-rtl .rp-title { font-size: 13.5pt; letter-spacing: 0; }
@@ -2422,6 +2418,8 @@ function exportLaporanExcel(filters) {
           .rp-cap-img { position: absolute; left: 50%; top: 50%; transform: translate(-72%, -52%) rotate(-6deg); max-height: 62px; max-width: 90px; object-fit: contain; opacity: 0.85; z-index: 1; pointer-events: none; }
           .rp-rtl .rp-cap-img { transform: translate(-28%, -52%) rotate(6deg); }
           .rp-sign-name { font-weight: 700; text-decoration: underline; color: #000; }
+          .rp-sign-date { text-align: right; font-size: 8.5pt; margin: 14px 0 4px; color: #000; }
+          .rp-rtl .rp-sign-date { font-size: 9.5pt; }
           ${previewCss}
           @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
         </style>
@@ -2520,10 +2518,10 @@ function exportLaporanExcel(filters) {
         .rp-pdf-frame { width:100%; height:62vh; min-height:460px; max-height:760px; border:0; display:block; background:#525659; }
         .rp-preview-card .raport-sheet { background:#fff; color:#000; padding:4px; }
         .rp-preview-card .raport-sheet.rp-rtl { direction:rtl; text-align:right; font-family:'Amiri','Traditional Arabic',Arial,sans-serif; font-size:14.5px; line-height:1.5; }
-        .rp-preview-card .rp-header { display:flex; align-items:center; gap:12px; border-bottom:2px solid #000; padding-bottom:10px; margin-bottom:12px; color:#000; }
+        .rp-preview-card .rp-header { display:flex; align-items:center; gap:12px; border-bottom:4px double #000; padding-bottom:10px; margin-bottom:12px; color:#000; }
         .rp-preview-card .rp-logo { width:48px; height:48px; object-fit:contain; border-radius:6px; }
-        .rp-preview-card .rp-inst { font-size:15px; font-weight:700; text-transform:uppercase; color:#000; }
-        .rp-preview-card .rp-addr { font-size:12px; color:#000; }
+        .rp-preview-card .rp-inst { font-size:16px; font-weight:700; text-transform:uppercase; letter-spacing:0.4px; text-align:center; color:#000; }
+        .rp-preview-card .rp-addr { font-size:12px; text-align:center; color:#000; }
         .rp-preview-card .rp-doc-title { text-align:center; margin:2px 0 12px; }
         .rp-preview-card .rp-title { font-size:14.5px; font-weight:700; margin:0; color:#000; }
         .rp-preview-card .rp-rtl .rp-title { font-size:17.5px; }
@@ -2556,6 +2554,7 @@ function exportLaporanExcel(filters) {
         .rp-preview-card .rp-cap-img { position:absolute; left:50%; top:50%; transform:translate(-72%, -52%) rotate(-6deg); max-height:66px; max-width:94px; object-fit:contain; opacity:0.85; z-index:1; pointer-events:none; }
         .rp-preview-card .rp-rtl .rp-cap-img { transform:translate(-28%, -52%) rotate(6deg); }
         .rp-preview-card .rp-sign-name { font-weight:700; text-decoration:underline; color:#000; }
+        .rp-preview-card .rp-sign-date { text-align:right; font-size:12px; margin:16px 0 4px; color:#000; }
       </style>`;
 
     const halaqahOpts = Array.isArray(opt.halaqahList)
@@ -3190,7 +3189,7 @@ function exportLaporanExcel(filters) {
           wrapCanvasLines(ctx0, info.murobbiLabel || '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
         );
-        const contentH = 228 + totalMetaH + (totalProgH + 116) + (attRowsCount ? 82 + attRowsCount * 38 : 0) + (84 + hCatEst) + (180 + maxSignNameLines * 22 + 48);
+        const contentH = 228 + totalMetaH + (totalProgH + 116) + (attRowsCount ? 82 + attRowsCount * 38 : 0) + (90 + hCatEst) + (180 + maxSignNameLines * 22 + 48);
         const H = Math.max(raportPaperSpec(state.paper).canvasH, contentH);
 
         const canvas = document.createElement('canvas');
@@ -3208,20 +3207,18 @@ function exportLaporanExcel(filters) {
           ctx.drawImage(logoImg, pad, y, 76, 76);
           textX = pad + 96;
         }
+        const kopCx = (textX + W - pad) / 2;
         ctx.font = `700 26px ${fontSans}`;
-        canvasText(ctx, String(d.instName).toUpperCase(), textX, y + 28, W - pad - textX);
+        ctx.textAlign = 'center';
+        canvasText(ctx, String(d.instName).toUpperCase(), kopCx, y + 28, W - pad - textX);
         ctx.font = `400 17px ${fontSans}`;
-        canvasText(ctx, d.instAddr, textX, y + 56, W - pad - textX);
-        if (d.tglTtd) {
-          ctx.font = `400 15px ${fontSans}`;
-          ctx.textAlign = 'right';
-          canvasText(ctx, d.tglTtd, W - pad, y + 56, W - pad - textX);
-          ctx.textAlign = 'left';
-        }
+        canvasText(ctx, d.instAddr, kopCx, y + 56, W - pad - textX);
+        ctx.textAlign = 'left';
         y += 88;
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
         ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(pad, y + 6); ctx.lineTo(W - pad, y + 6); ctx.stroke();
         y += 38;
         ctx.textAlign = 'center';
         ctx.font = `700 22px ${fontSans}`;
@@ -3311,7 +3308,14 @@ function exportLaporanExcel(filters) {
         catLines.forEach((ln, i) => canvasText(ctx, ln, pad + wLabel + 10, y + 25 + i * 24, wVal - 20));
         y += hCat;
 
-        y += 48;
+        y += 30;
+        if (d.tglTtd) {
+          ctx.font = `400 17px ${fontSans}`;
+          ctx.textAlign = 'right';
+          canvasText(ctx, d.tglTtd, W - pad, y, innerW);
+          ctx.textAlign = 'left';
+        }
+        y += 22;
         drawSignBlock(ctx, d.signs.map(sc => ({
           top: sc.idTop, role: sc.idRole, name: sc.name,
           ttd: ttdForSign(sc), cap: sc.key === 'pimpinan' ? capImg : null
@@ -3392,7 +3396,7 @@ function exportLaporanExcel(filters) {
           wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
         );
         const kopExtraH = (d.instNameAr ? 24 : 0) + (d.instAddrAr ? 20 : 0);
-        const contentH = 252 + kopExtraH + totalMetaH + (totalProgH + 106) + (attRowsCount ? 104 + attRowsCount * 60 : 0) + (82 + totalClosingH) + (245 + maxSignNameLines * 22 + 48);
+        const contentH = 252 + kopExtraH + totalMetaH + (totalProgH + 106) + (attRowsCount ? 104 + attRowsCount * 60 : 0) + (92 + totalClosingH) + (245 + maxSignNameLines * 22 + 48);
         const H = Math.max(raportPaperSpec(state.paper).canvasH, contentH);
 
         const canvas = document.createElement('canvas');
@@ -3406,44 +3410,42 @@ function exportLaporanExcel(filters) {
         ctx.fillStyle = '#000000';
         ctx.strokeStyle = '#000000';
 
-        // Kop (Bilingual)
+        // Kop (Bilingual, rata tengah)
         let y = 54;
         let textX = pad;
         if (logoImg) {
           ctx.drawImage(logoImg, pad, y + 2, 82, 82);
           textX = pad + 102;
         }
+        const kopCx = (textX + W - pad) / 2;
         let ky = y + 24;
         ctx.font = `700 25px ${fontSans}`;
-        canvasText(ctx, String(d.instName).toUpperCase(), textX, ky, W - pad - textX);
+        ctx.textAlign = 'center';
+        canvasText(ctx, String(d.instName).toUpperCase(), kopCx, ky, W - pad - textX);
         ky += 24;
         if (d.instNameAr) {
-          ctx.direction = 'rtl'; ctx.textAlign = 'left';
+          ctx.direction = 'rtl';
           ctx.font = `700 21px ${fontAr}`;
-          canvasText(ctx, d.instNameAr, textX, ky, W - pad - textX);
+          canvasText(ctx, d.instNameAr, kopCx, ky, W - pad - textX);
           ctx.direction = 'ltr';
           ky += 24;
         }
         ctx.font = `400 16px ${fontSans}`;
-        canvasText(ctx, d.instAddr, textX, ky, W - pad - textX);
+        canvasText(ctx, d.instAddr, kopCx, ky, W - pad - textX);
         ky += 22;
         if (d.instAddrAr) {
-          ctx.direction = 'rtl'; ctx.textAlign = 'left';
+          ctx.direction = 'rtl';
           ctx.font = `400 16px ${fontAr}`;
-          canvasText(ctx, d.instAddrAr, textX, ky, W - pad - textX);
+          canvasText(ctx, d.instAddrAr, kopCx, ky, W - pad - textX);
           ctx.direction = 'ltr';
           ky += 22;
         }
-        if (d.tglTtd) {
-          ctx.font = `400 15px ${fontSans}`;
-          ctx.textAlign = 'right';
-          canvasText(ctx, d.tglTtd, W - pad, ky - 22, W - pad - textX);
-          ctx.textAlign = 'left';
-        }
+        ctx.textAlign = 'left';
         y = Math.max(y + 92, ky + 6);
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
         ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(pad, y + 6); ctx.lineTo(W - pad, y + 6); ctx.stroke();
         y += 36;
         ctx.direction = 'rtl';
         ctx.textAlign = 'center';
@@ -3700,7 +3702,14 @@ function exportLaporanExcel(filters) {
           y += item.h;
         });
 
-        y += 44;
+        y += 28;
+        if (d.tglTtd) {
+          ctx.font = `400 17px ${fontSans}`;
+          ctx.textAlign = 'right';
+          canvasText(ctx, d.tglTtd, W - pad, y, innerW);
+          ctx.textAlign = 'left';
+        }
+        y += 24;
         drawSignBlock(ctx, d.signs.map(sc => ({
           top: sc.idTop, arTop: sc.arTop, role: sc.idRole, arRole: sc.arRole, name: sc.name, arName: sc.nameAr,
           ttd: ttdForSign(sc), cap: sc.key === 'pimpinan' ? capImg : null
@@ -3746,7 +3755,7 @@ function exportLaporanExcel(filters) {
         wrapCanvasLines(ctx0, info.murobbiLabel || '( .............................. )', colW - 24).length,
         wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
       );
-      const contentH = 235 + totalMetaH + (totalProgH + 110) + (attRowsCount ? 86 + attRowsCount * 42 : 0) + (86 + totalClosingH) + (190 + maxSignNameLines * 24 + 48);
+      const contentH = 235 + totalMetaH + (totalProgH + 110) + (attRowsCount ? 86 + attRowsCount * 42 : 0) + (94 + totalClosingH) + (190 + maxSignNameLines * 24 + 48);
       const H = Math.max(raportPaperSpec(state.paper).canvasH, contentH);
 
       const canvas = document.createElement('canvas');
@@ -3758,27 +3767,26 @@ function exportLaporanExcel(filters) {
       ctx.fillStyle = '#000000';
       ctx.strokeStyle = '#000000';
 
-      // Kop RTL (logo on top-right)
+      // Kop RTL (logo on top-right, teks rata tengah)
       let y = 58;
       let textRight = W - pad;
       if (logoImg) {
         ctx.drawImage(logoImg, W - pad - 76, y, 76, 76);
         textRight = W - pad - 96;
       }
+      const kopCx = (textRight + pad) / 2;
       ctx.direction = 'rtl';
-      ctx.textAlign = 'right';
+      ctx.textAlign = 'center';
       ctx.font = `700 27px ${fontAr}`;
-      canvasText(ctx, d.instName, textRight, y + 28, textRight - pad);
+      canvasText(ctx, d.instName, kopCx, y + 28, textRight - pad);
       ctx.font = `400 18px ${fontAr}`;
-      canvasText(ctx, d.instAddr, textRight, y + 56, textRight - pad);
-      if (d.tglTtdAr) {
-        ctx.font = `400 15px ${fontAr}`;
-        canvasText(ctx, d.tglTtdAr, textRight, y + 78, textRight - pad);
-      }
+      canvasText(ctx, d.instAddr, kopCx, y + 56, textRight - pad);
+      ctx.textAlign = 'right';
       y += 88;
       ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
       ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pad, y + 6); ctx.lineTo(W - pad, y + 6); ctx.stroke();
       y += 40;
       ctx.textAlign = 'center';
       ctx.font = `700 26px ${fontAr}`;
@@ -3892,7 +3900,13 @@ function exportLaporanExcel(filters) {
         y += item.h;
       });
 
-      y += 48;
+      y += 30;
+      if (d.tglTtdAr) {
+        ctx.font = `400 18px ${fontAr}`;
+        ctx.textAlign = 'right';
+        canvasText(ctx, d.tglTtdAr, W - pad, y, innerW);
+      }
+      y += 24;
       drawSignBlock(ctx, d.signs.map(sc => ({
         top: sc.arTop, role: sc.arRole, name: sc.name,
         ttd: ttdForSign(sc), cap: sc.key === 'pimpinan' ? capImg : null
