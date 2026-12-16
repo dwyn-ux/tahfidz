@@ -1802,15 +1802,15 @@ function exportLaporanExcel(filters) {
 
     const progRows = [];
     if (Store.hasFeature('tahsin') && (Store.santriHasProgram(s, 'Tahsin') || info.tahsinList.length)) {
-      const first = info.tahsinList[0], last = info.tahsinList[info.tahsinList.length - 1];
+      const last = info.tahsinList[info.tahsinList.length - 1];
       progRows.push({
         idName: 'Tahsin / Bacaan',
         arName: 'تحسين التلاوة',
         idCap: info.tahsinList.length
-          ? `${info.tahsinList.length}x setoran · Hal ${first.halAwal} → ${last.halAkhir}`
+          ? `Mencapai Hal ${last.halAkhir}`
           : 'Belum ada setoran pada periode ini',
         arCap: info.tahsinList.length
-          ? `${toArabicDigits(info.tahsinList.length)} مرات تسميع · صفحة ${toArabicDigits(first.halAwal)} إلى ${toArabicDigits(last.halAkhir)}`
+          ? `وصل إلى الصفحة ${toArabicDigits(last.halAkhir)}`
           : 'لم يتم التسميع خلال هذه الفترة',
         idSub: '',
         arSub: '',
@@ -1822,15 +1822,15 @@ function exportLaporanExcel(filters) {
       });
     }
     if (Store.hasFeature('ziyadah') && (Store.santriHasProgram(s, 'Ziyadah') || info.ziyadahList.length)) {
-      const first = info.ziyadahList[0], last = info.ziyadahList[info.ziyadahList.length - 1];
+      const last = info.ziyadahList[info.ziyadahList.length - 1];
       progRows.push({
         idName: 'Ziyadah (Tahfidz)',
         arName: 'الزيادة (حفظ القرآن)',
         idCap: info.ziyadahList.length
-          ? `${info.ziyadahList.length}x setoran (${formatSetoranLabel(first)} → ${formatSetoranLabel(last)})`
+          ? formatSetoranLabel(last)
           : 'Belum ada setoran pada periode ini',
         arCap: info.ziyadahList.length
-          ? `${toArabicDigits(info.ziyadahList.length)} مرات تسميع (${formatSetoranLabelArab(first)} ← ${formatSetoranLabelArab(last)})`
+          ? formatSetoranLabelArab(last)
           : 'لم يتم التسميع خلال هذه الفترة',
         idSub: info.totalH
           ? `Total Hafalan: ${info.totalH.pages} halaman penuh${info.juzLabel ? ' (' + info.juzLabel + ')' : ''}`
@@ -1851,10 +1851,10 @@ function exportLaporanExcel(filters) {
         idName: 'Program Mutqin',
         arName: 'برنامج الإتقان',
         idCap: info.mutqinList.length
-          ? `${info.mutqinList.length}x ujian · ${info.mutqinPages ? info.mutqinPages + ' hlm · ' : ''}${formatSetoranLabel(last)}`
+          ? formatSetoranLabel(last)
           : 'Belum ada setoran pada periode ini',
         arCap: info.mutqinList.length
-          ? `${toArabicDigits(info.mutqinList.length)} مرات اختبار · ${info.mutqinPages ? toArabicDigits(info.mutqinPages) + ' صفحة · ' : ''}${formatSetoranLabelArab(last)}`
+          ? formatSetoranLabelArab(last)
           : 'لم يتم الاختبار خلال هذه الفترة',
         idSub: '',
         arSub: '',
@@ -1872,10 +1872,10 @@ function exportLaporanExcel(filters) {
         idName: 'Murojaah',
         arName: 'المراجعة',
         idCap: ms.setoran
-          ? `${ms.setoran}x pengulangan · ${ms.pages} halaman penuh (${ms.ayahs} ayat)`
+          ? `${ms.pages} halaman penuh (${ms.ayahs} ayat)`
           : 'Belum ada catatan murojaah pada periode ini',
         arCap: ms.setoran
-          ? `${toArabicDigits(ms.setoran)} مرات مراجعة · ${toArabicDigits(ms.pages)} صفحة كاملة (${toArabicDigits(ms.ayahs)} آية)`
+          ? `${toArabicDigits(ms.pages)} صفحة كاملة (${toArabicDigits(ms.ayahs)} آية)`
           : 'لم تُسجل مراجعة خلال هذه الفترة',
         idSub: '',
         arSub: '',
@@ -2948,24 +2948,24 @@ function exportLaporanExcel(filters) {
         `*A. Capaian Pembelajaran & Hafalan*`
       ];
       if (Store.hasFeature('tahsin') && (Store.santriHasProgram(s, 'Tahsin') || info.tahsinList.length)) {
-        const first = info.tahsinList[0], last = info.tahsinList[info.tahsinList.length - 1];
-        const cap = info.tahsinList.length ? `${info.tahsinList.length}x setoran (Hal ${first.halAwal} → ${last.halAkhir})` : 'Belum ada setoran';
+        const last = info.tahsinList[info.tahsinList.length - 1];
+        const cap = info.tahsinList.length ? `Mencapai Hal ${last.halAkhir}` : 'Belum ada setoran';
         lines.push(`• Tahsin: ${cap} | Nilai: ${info.tahsinAvg || '-'} (${raportPredikat(info.tahsinAvg)})`);
       }
       if (Store.hasFeature('ziyadah') && (Store.santriHasProgram(s, 'Ziyadah') || info.ziyadahList.length)) {
-        const first = info.ziyadahList[0], last = info.ziyadahList[info.ziyadahList.length - 1];
-        const cap = info.ziyadahList.length ? `${info.ziyadahList.length}x (${formatSetoranLabel(first)} → ${formatSetoranLabel(last)})` : 'Belum ada setoran';
+        const last = info.ziyadahList[info.ziyadahList.length - 1];
+        const cap = info.ziyadahList.length ? formatSetoranLabel(last) : 'Belum ada setoran';
         const kum = info.totalH ? `, Total: ${info.totalH.pages} hlm${info.juzLabel ? ' (' + info.juzLabel + ')' : ''}` : '';
         lines.push(`• Ziyadah: ${cap}${kum} | Nilai: ${info.ziyadahAvg || '-'} (${raportPredikat(info.ziyadahAvg)})`);
       }
       if (Store.hasFeature('mutqin') && (Store.santriHasProgram(s, 'Mutqin') || info.mutqinList.length)) {
         const last = info.mutqinList[info.mutqinList.length - 1];
-        const cap = info.mutqinList.length ? `${info.mutqinList.length}x ujian${info.mutqinPages ? ', ' + info.mutqinPages + ' hlm' : ''} (${formatSetoranLabel(last)})` : 'Belum ada ujian';
+        const cap = info.mutqinList.length ? formatSetoranLabel(last) : 'Belum ada ujian';
         lines.push(`• Mutqin: ${cap} | Nilai: ${info.mutqinAvg || '-'} (${raportPredikat(info.mutqinAvg)})`);
       }
       if (Store.hasFeature('murojaah') && info.murojaahStats) {
         const ms = info.murojaahStats;
-        const cap = ms.setoran ? `${ms.setoran}x pengulangan (${ms.pages} hlm / ${ms.ayahs} ayat)` : 'Belum ada catatan';
+        const cap = ms.setoran ? `${ms.pages} hlm / ${ms.ayahs} ayat` : 'Belum ada catatan';
         lines.push(`• Murojaah: ${cap} | Nilai: ${ms.nilaiRata || '-'} (${raportPredikat(ms.nilaiRata || 0)})`);
       }
       if (info.ujianTahsin && (info.ujianTahsin.nilai || info.ujianTahsin.materi)) {
@@ -3116,24 +3116,24 @@ function exportLaporanExcel(filters) {
       if (d.model === 'model1') {
         const progRows = [];
         if (Store.hasFeature('tahsin') && (Store.santriHasProgram(s, 'Tahsin') || info.tahsinList.length)) {
-          const first = info.tahsinList[0], last = info.tahsinList[info.tahsinList.length - 1];
-          progRows.push(['Tahsin / Bacaan', info.tahsinList.length ? `${info.tahsinList.length}x setoran · Hal ${first.halAwal} → ${last.halAkhir}` : 'Belum ada setoran pada periode ini', String(info.tahsinAvg || '-'), raportPredikat(info.tahsinAvg)]);
+          const last = info.tahsinList[info.tahsinList.length - 1];
+          progRows.push(['Tahsin / Bacaan', info.tahsinList.length ? `Mencapai Hal ${last.halAkhir}` : 'Belum ada setoran pada periode ini', String(info.tahsinAvg || '-'), raportPredikat(info.tahsinAvg)]);
         }
         if (Store.hasFeature('ziyadah') && (Store.santriHasProgram(s, 'Ziyadah') || info.ziyadahList.length)) {
-          const first = info.ziyadahList[0], last = info.ziyadahList[info.ziyadahList.length - 1];
-          const range = info.ziyadahList.length ? `${info.ziyadahList.length}x setoran (${formatSetoranLabel(first)} → ${formatSetoranLabel(last)})` : 'Belum ada setoran pada periode ini';
+          const last = info.ziyadahList[info.ziyadahList.length - 1];
+          const range = info.ziyadahList.length ? formatSetoranLabel(last) : 'Belum ada setoran pada periode ini';
           const kum = info.totalH ? `Total: ${info.totalH.pages} hlm${info.juzLabel ? ' (' + info.juzLabel + ')' : ''}` : '';
           progRows.push(['Ziyadah (Tahfidz)', kum ? `${range}\n${kum}` : range, String(info.ziyadahAvg || '-'), raportPredikat(info.ziyadahAvg)]);
         }
         if (Store.hasFeature('mutqin') && (Store.santriHasProgram(s, 'Mutqin') || info.mutqinList.length)) {
           const last = info.mutqinList[info.mutqinList.length - 1];
-          const cap = info.mutqinList.length ? `${info.mutqinList.length}x ujian · ${info.mutqinPages ? info.mutqinPages + ' hlm · ' : ''}${formatSetoranLabel(last)}` : 'Belum ada setoran pada periode ini';
+          const cap = info.mutqinList.length ? formatSetoranLabel(last) : 'Belum ada setoran pada periode ini';
           progRows.push(['Program Mutqin', cap, String(info.mutqinAvg || '-'), raportPredikat(info.mutqinAvg)]);
         }
         if (Store.hasFeature('murojaah') && info.murojaahStats) {
           const ms = info.murojaahStats;
           const mAvg = ms.nilaiRata || 0;
-          progRows.push(['Murojaah', ms.setoran ? `${ms.setoran}x pengulangan · ${ms.pages} hlm (${ms.ayahs} ayat)` : 'Belum ada catatan murojaah', String(mAvg || '-'), raportPredikat(mAvg)]);
+          progRows.push(['Murojaah', ms.setoran ? `${ms.pages} hlm (${ms.ayahs} ayat)` : 'Belum ada catatan murojaah', String(mAvg || '-'), raportPredikat(mAvg)]);
         }
         if (info.ujianTahsin && (info.ujianTahsin.nilai || info.ujianTahsin.materi)) {
           const u = info.ujianTahsin;
