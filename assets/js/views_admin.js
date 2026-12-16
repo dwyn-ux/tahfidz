@@ -137,8 +137,8 @@ const Admin = (() => {
         { view: 'admin_absensi_ustadz', feature: 'presensi', label: 'Absensi Ustadz', icon: Shared.icon('presensi'), active: active === 'admin_absensi_ustadz' },
         { view: 'admin_laporan', feature: 'laporanPdf', label: 'Laporan Capaian', icon: Shared.icon('laporan'), active: active === 'admin_laporan' },
         { view: 'admin_laporan_murojaah', feature: 'murojaah', label: 'Laporan Murojaah', icon: Shared.icon('award'), active: active === 'admin_laporan_murojaah' },
-        { view: 'admin_ujian', feature: 'raport', label: 'Nilai Ujian (berbayar)', icon: Shared.icon('award'), active: active === 'admin_ujian' },
-        { view: 'admin_raport', feature: 'raport', label: 'Raport Santri (berbayar)', icon: Shared.icon('award'), active: active === 'admin_raport' },
+        { view: 'admin_ujian', feature: 'raport', label: 'Nilai Ujian (berbayar, mulai Rp 50.000 per bulan sampai Rp 200.000 per bulan)', icon: Shared.icon('award'), active: active === 'admin_ujian' },
+        { view: 'admin_raport', feature: 'raport', label: 'Raport Santri (berbayar, mulai Rp 50.000 per bulan sampai Rp 200.000 per bulan)', icon: Shared.icon('award'), active: active === 'admin_raport' },
         { view: 'admin_riwayat', label: 'Riwayat Setoran', icon: Shared.icon('riwayat'), active: active === 'admin_riwayat' },
         { group: 'Lainnya' },
         { view: 'quran', feature: 'quran', label: 'Al-Qur\'an', icon: Shared.icon('quran'), active: active === 'quran' },
@@ -156,7 +156,7 @@ const Admin = (() => {
       ...(hasQuranData ? [{ view: 'admin_master', label: 'Master Surat', icon: Shared.icon('quran'), active: active === 'admin_master' }] : []),
       { group: 'Operasional' },
       { view: 'admin_absensi_ustadz', feature: 'presensi', label: 'Absensi Ustadz', icon: Shared.icon('presensi'), active: active === 'admin_absensi_ustadz' },
-      { view: 'admin_spp', feature: 'spp', label: 'Pembayaran SPP (berbayar)', icon: Shared.icon('award'), active: active === 'admin_spp' },
+      { view: 'admin_spp', feature: 'spp', label: 'Pembayaran SPP (berbayar, mulai Rp 50.000 per bulan sampai Rp 200.000 per bulan)', icon: Shared.icon('award'), active: active === 'admin_spp' },
       { view: 'admin_talim', feature: 'talim', label: 'Kajian', icon: Shared.icon('book'), active: active === 'admin_talim' },
       { view: 'admin_ujian', feature: 'raport', label: 'Penilaian Ujian', icon: Shared.icon('award'), active: active === 'admin_ujian' },
       { view: 'admin_libur', feature: 'presensi', label: 'Kalender Libur', icon: Shared.icon('calendar'), active: active === 'admin_libur' },
@@ -165,7 +165,7 @@ const Admin = (() => {
       { view: 'admin_rekap_kehadiran', feature: 'presensi', label: 'Rekap Kehadiran', icon: Shared.icon('calendar'), active: active === 'admin_rekap_kehadiran' },
       { view: 'admin_laporan', feature: 'laporanPdf', label: 'Laporan Capaian', icon: Shared.icon('laporan'), active: active === 'admin_laporan' },
       { view: 'admin_laporan_murojaah', feature: 'murojaah', label: 'Laporan Murojaah', icon: Shared.icon('award'), active: active === 'admin_laporan_murojaah' },
-      { view: 'admin_raport', feature: 'raport', label: 'Raport Santri (berbayar)', icon: Shared.icon('award'), active: active === 'admin_raport' },
+      { view: 'admin_raport', feature: 'raport', label: 'Raport Santri (berbayar, mulai Rp 50.000 per bulan sampai Rp 200.000 per bulan)', icon: Shared.icon('award'), active: active === 'admin_raport' },
       { view: 'admin_riwayat', label: 'Riwayat Setoran', icon: Shared.icon('riwayat'), active: active === 'admin_riwayat' },
       { group: 'Pengaturan & Lainnya' },
       { view: 'quran', feature: 'quran', label: 'Al-Qur\'an Digital', icon: Shared.icon('quran'), active: active === 'quran' },
@@ -1626,7 +1626,7 @@ const Admin = (() => {
 
   function ustadzRowActions(ustadz) {
     const actions = [
-      ...((Store.hasFeature('raport') && Store.raportMenuAllowed()) ? [{ label: 'Raport (berbayar)', cls: 'secondary', attr: ` data-raport-ustadz="${UI.esc(ustadz.id)}"`, title: 'Cetak / unduh raport halaqah ustadz ini' }] : []),
+      ...((Store.hasFeature('raport') && Store.raportMenuAllowed()) ? [{ label: 'Raport (berbayar, mulai Rp 50.000 per bulan sampai Rp 200.000 per bulan)', cls: 'secondary', attr: ` data-raport-ustadz="${UI.esc(ustadz.id)}"`, title: 'Cetak / unduh raport halaqah ustadz ini' }] : []),
       { label: 'Edit', attr: ` data-edit="${UI.esc(ustadz.id)}"` },
       { label: 'Hapus', cls: 'danger', attr: ` data-del="${UI.esc(ustadz.id)}"` }
     ];
@@ -2386,7 +2386,7 @@ const Admin = (() => {
           ${h ? `<div class="muted" style="font-size:13px;margin-top:5px">Level: ${UI.esc(h.level || '-')} · ${UI.esc(h.hari || '-')} · ${UI.esc(h.jam || '-')} · ${UI.esc(h.ruangan || '-')}<br>Setoran Bacaan: <b>${h.setoranBacaan ? 'Aktif' : 'Nonaktif'}</b></div>` : '<div class="muted" style="font-size:13px;margin-top:5px">Santri yang belum memiliki halaqah aktif.</div>'}
         </div>
         ${h ? `<div>${rowActionButtons([
-          ...((Store.hasFeature('raport') && Store.raportMenuAllowed()) ? [{ label: 'Raport Halaqah (berbayar)', cls: 'primary', attr: ` data-raport-halaqah="${UI.esc(h.id)}"`, title: 'Cetak / unduh raport 1 halaqah ini' }] : []),
+          ...((Store.hasFeature('raport') && Store.raportMenuAllowed()) ? [{ label: 'Raport Halaqah (berbayar, mulai Rp 50.000 per bulan sampai Rp 200.000 per bulan)', cls: 'primary', attr: ` data-raport-halaqah="${UI.esc(h.id)}"`, title: 'Cetak / unduh raport 1 halaqah ini' }] : []),
           { label: 'Edit Halaqah', attr: ` data-edit-halaqah="${UI.esc(h.id)}"` },
           { label: 'Hapus', cls: 'danger', attr: ` data-del="${UI.esc(h.id)}"` }
         ])}</div>` : ''}
