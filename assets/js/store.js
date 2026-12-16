@@ -58,7 +58,7 @@ const Store = (() => {
   }
   const DEFAULT_FEATURES = {
     tahsin: true,
-    ziyadah: false,
+    ziyadah: true,
     mutqin: false,
     murojaah: false,
     presensi: false,
@@ -72,7 +72,7 @@ const Store = (() => {
     portalWali: false,
     notifikasi: false,
     whatsapp: false,
-    quran: false,
+    quran: true,
     spp: false
   };
   function hasFeature(key) {

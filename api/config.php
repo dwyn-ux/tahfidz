@@ -415,9 +415,10 @@ function resetApplicationRecords(): void {
 
 function defaultFeatures(): array {
     return [
-        // Program pembelajaran (minimal default: Tahsin aktif, lainnya opsional)
+        // Program dasar aktif: Tahsin, Ziyadah (tahfidz), dan Al-Qur'an;
+        // fitur lainnya tetap opsional (nanti tier berbayar).
         'tahsin' => true,
-        'ziyadah' => false,
+        'ziyadah' => true,
         'mutqin' => false,
         'murojaah' => false,
         // Operasional & monitoring
@@ -434,7 +435,7 @@ function defaultFeatures(): array {
         'portalWali' => false,
         'notifikasi' => false,
         'whatsapp' => false,
-        'quran' => false,
+        'quran' => true,
         'spp' => false,
     ];
 }

@@ -76,8 +76,8 @@ const Shared = (() => {
       wali: [
         { view: 'wali_dashboard', label: 'Beranda', icon: icon('dashboard') },
         { view: 'wali_perkembangan', label: 'Capaian', icon: icon('laporan') },
-        { view: 'wali_raport', label: 'Raport', icon: icon('award') },
-        { view: 'wali_spp', label: 'SPP', icon: icon('award') },
+        { view: 'wali_raport', label: 'Raport (berbayar)', icon: icon('award') },
+        { view: 'wali_spp', label: 'SPP (berbayar)', icon: icon('award') },
         { view: 'wali_absensi', label: 'Presensi', icon: icon('calendar') },
         { view: 'wali_catatan', label: 'Catatan', icon: icon('chat') }
       ],
@@ -85,15 +85,15 @@ const Shared = (() => {
         { view: 'ustadz_dashboard', label: 'Beranda', icon: icon('dashboard') },
         { view: 'ustadz_pembelajaran', label: 'Setoran', icon: icon('setoran') },
         { view: 'ustadz_absensi', label: 'Presensi', icon: icon('presensi') },
-        { view: 'ustadz_raport', label: 'Raport', icon: icon('award') },
+        { view: 'ustadz_raport', label: 'Raport (berbayar)', icon: icon('award') },
         { view: 'ustadz_rekap_setoran', label: 'Rekap', icon: icon('setoran') },
         { view: 'ustadz_riwayat', label: 'Riwayat', icon: icon('riwayat') }
       ],
       admin: [
         { view: 'admin_dashboard', label: 'Beranda', icon: icon('dashboard') },
         { view: 'admin_santri', label: 'Santri', icon: icon('users') },
-        { view: 'admin_spp', label: 'SPP', icon: icon('award') },
-        { view: 'admin_raport', label: 'Raport', icon: icon('award') },
+        { view: 'admin_spp', label: 'SPP (berbayar)', icon: icon('award') },
+        { view: 'admin_raport', label: 'Raport (berbayar)', icon: icon('award') },
         { view: 'admin_rekap_setoran', label: 'Setoran', icon: icon('setoran') },
         { view: 'admin_live_monitor', label: 'Live', icon: icon('monitor') },
         { view: 'admin_absensi_ustadz', label: 'Presensi', icon: icon('presensi') },
@@ -103,7 +103,7 @@ const Shared = (() => {
         { view: 'admin_live_monitor', label: 'Live', icon: icon('monitor') },
         { view: 'admin_dashboard', label: 'Beranda', icon: icon('dashboard') },
         { view: 'admin_rekap_setoran', label: 'Setoran', icon: icon('setoran') },
-        { view: 'admin_raport', label: 'Raport', icon: icon('award') },
+        { view: 'admin_raport', label: 'Raport (berbayar)', icon: icon('award') },
         { view: 'admin_riwayat', label: 'Riwayat', icon: icon('riwayat') }
       ]
     };

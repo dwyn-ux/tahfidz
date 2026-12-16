@@ -19,7 +19,7 @@ const Ustadz = (() => {
       { view: 'ustadz_rekap_setoran', feature: 'rekapSetoran', label: 'Rekap Setoran', icon: Shared.icon('setoran'), active: active === 'ustadz_rekap_setoran' },
       { view: 'ustadz_laporan', feature: 'laporanPdf', label: 'Laporan Capaian', icon: Shared.icon('laporan'), active: active === 'ustadz_laporan' },
       { view: 'ustadz_laporan_murojaah', feature: 'murojaah', label: 'Laporan Murojaah', icon: Shared.icon('award'), active: active === 'ustadz_laporan_murojaah' },
-      { view: 'ustadz_raport', feature: 'raport', label: 'Raport Santri', icon: Shared.icon('award'), active: active === 'ustadz_raport' },
+      { view: 'ustadz_raport', feature: 'raport', label: 'Raport Santri (berbayar)', icon: Shared.icon('award'), active: active === 'ustadz_raport' },
       { view: 'ustadz_riwayat', label: 'Riwayat Setoran', icon: Shared.icon('riwayat'), active: active === 'ustadz_riwayat' },
       { group: 'Lainnya' },
       { view: 'quran', feature: 'quran', label: 'Al-Qur\'an Digital', icon: Shared.icon('quran'), active: active === 'quran' },
