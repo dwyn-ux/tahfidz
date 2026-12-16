@@ -1794,7 +1794,8 @@ function exportLaporanExcel(filters) {
     const namaPimpinan = (cfg.namaPimpinan || '').trim() || '( ________________________ )';
     const namaPimpinanAr = (cfg.namaPimpinanArab || '').trim() || namaPimpinan;
     const santriNameAr = (s.namaArab || '').trim() || s.nama;
-    const waliNameAr = (s.namaWaliArab || '').trim() || (s.namaWali || '( .............................. )');
+    // Nama orang tua/wali sengaja kosong (titik-titik) untuk diisi sendiri saat tanda tangan.
+    const waliNameAr = '( .............................. )';
     const halaqahIdStr = Store.halaqahSummaryForSantri(s) || '-';
     const halaqahArStr = raportHalaqahSummaryArab(s);
     const ustadzArStr = info.ustadzLabelArab || info.ustadzLabel;
@@ -2008,7 +2009,7 @@ function exportLaporanExcel(filters) {
     ];
 
     const blankName = '( .............................. )';
-    const waliIdName = s.namaWali || blankName;
+    const waliIdName = blankName;
     const murobbiIdName = info.murobbiLabel || blankName;
     // Susunan cetak: kiri Orang Tua, tengah Mudir, kanan Murobbi.
     // Semua blok sengaja tanpa baris tanggal supaya jabatan sejajar; tanggal
@@ -2019,7 +2020,7 @@ function exportLaporanExcel(filters) {
         idTop: '', arTop: '',
         idRole: 'Orang Tua / Wali Santri', arRole: isFemale ? 'ولي أمر الطالبة' : 'ولي أمر الطالب',
         name: isRtl ? waliNameAr : waliIdName,
-        nameAr: (s.namaWaliArab || '').trim(),
+        nameAr: '',
         ttdUrl: '', capUrl: ''
       }
     ];
@@ -3184,7 +3185,7 @@ function exportLaporanExcel(filters) {
         const namaPimpinanEst = (cfg.namaPimpinan || '').trim() || '( ________________________ )';
         ctx0.font = `700 18px ${fontSans}`;
         const maxSignNameLines = Math.max(
-          wrapCanvasLines(ctx0, s.namaWali || '( .............................. )', colW - 24).length,
+          wrapCanvasLines(ctx0, '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, info.ustadzLabel !== '-' ? info.ustadzLabel : '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, info.murobbiLabel || '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
@@ -3385,7 +3386,7 @@ function exportLaporanExcel(filters) {
         const namaPimpinanEst = (cfg.namaPimpinan || '').trim() || '( ________________________ )';
         ctx0.font = `700 18px ${fontSans}`;
         const maxSignNameLines = Math.max(
-          wrapCanvasLines(ctx0, s.namaWali || '( .............................. )', colW - 24).length,
+          wrapCanvasLines(ctx0, '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, info.ustadzLabel !== '-' ? info.ustadzLabel : '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, info.murobbiLabel || '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
@@ -3740,7 +3741,7 @@ function exportLaporanExcel(filters) {
       const namaPimpinanEst = (cfg.namaPimpinan || '').trim() || '( ________________________ )';
       ctx0.font = `700 19px ${fontAr}`;
       const maxSignNameLines = Math.max(
-        wrapCanvasLines(ctx0, s.namaWali || '( .............................. )', colW - 24).length,
+        wrapCanvasLines(ctx0, '( .............................. )', colW - 24).length,
         wrapCanvasLines(ctx0, info.ustadzLabel !== '-' ? info.ustadzLabel : '( .............................. )', colW - 24).length,
         wrapCanvasLines(ctx0, info.murobbiLabel || '( .............................. )', colW - 24).length,
         wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
