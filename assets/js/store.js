@@ -1137,6 +1137,19 @@ const Store = (() => {
     if (!santri) return null;
     return murobbiUntukKelas(tingkatForSantri(santri), kelasForSantri(santri));
   }
+  function isMurobbiUstadz(id) {
+    if (!id) return false;
+    return Object.values(murobbiKelasMap()).some(v => String(v) === String(id));
+  }
+  // Menu/halaman Raport hanya untuk murobbi (admin murni tanpa profil ustadz tetap boleh; wali selalu boleh).
+  function raportMenuAllowed() {
+    const s = getSession();
+    if (!s) return false;
+    if (s.role === 'wali') return true;
+    const linkedId = s.refId && findUstadz(s.refId) ? String(s.refId) : '';
+    if (!linkedId && (s.role === 'admin' || s.role === 'superuser')) return true;
+    return !!linkedId && isMurobbiUstadz(linkedId);
+  }
   function simpanMurobbiKelas(tingkat, kelas, ustadzId) {
     const t = String(tingkat || '').trim();
     const k = String(kelas || '').trim();
@@ -2144,7 +2157,7 @@ const Store = (() => {
     activeProgramsForSantri, enabledPrograms, halaqahForSantriProgram, halaqahForSantri, santriHasProgram, santriHasHalaqah, programsForSantriHalaqah, configureSantriPrograms, programSummaryForSantri, halaqahSummaryForSantri,
     tingkatOptions, kelasOptions, tingkatForSantri, kelasForSantri, normalizeSantriEducation, kelasLabel, educationLabel,
     simpanTingkat, hapusTingkat, simpanKelas, hapusKelas, tingkatAda, kelasDipakaiDiTalim, jumlahSantriKelas, naturalKelasSort,
-    murobbiKelasMap, murobbiUntukKelas, murobbiUntukSantri, simpanMurobbiKelas, hapusMurobbiKelas,
+    murobbiKelasMap, murobbiUntukKelas, murobbiUntukSantri, isMurobbiUstadz, raportMenuAllowed, simpanMurobbiKelas, hapusMurobbiKelas,
     uploadKitab, talimMapel, findTalimMapel, talimClassKey, talimClassFromKey, talimClassLabel, talimAssignmentsForUstadz, talimTeachersForSantriMapel, talimMalamSettings, jurnalTalimForSantri, capaianDariJurnal, resolveCapaian, TALIM_SESI, TALIM_SESI_ALIASES, isTalimSesi, search,
     waSend, waLog, waReady, waAutoEnabled, waSendWali, waNomorWali, waCleanPhone, healWaliRelations, waStatus, waQrDataUrl, waLogServer,
     waAutoTriggerSettings, waReportContentSettings, waAutoHour, waAutoReminder, waQueueStatus, waStopQueue, waLogout, waPreviewTest, waSendTestRecap, waAbsensiMessage,

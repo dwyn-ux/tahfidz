@@ -25,7 +25,7 @@ const Ustadz = (() => {
       { view: 'quran', feature: 'quran', label: 'Al-Qur\'an Digital', icon: Shared.icon('quran'), active: active === 'quran' },
       { view: 'ustadz_notif', feature: 'notifikasi', label: notifLabel, icon: Shared.icon('bell'), active: active === 'ustadz_notif' }
     ];
-    return items.filter(it => !it.feature || Store.hasFeature(it.feature));
+    return items.filter(it => (!it.feature || Store.hasFeature(it.feature)) && (it.view !== 'ustadz_raport' || Store.raportMenuAllowed()));
   }
 
   // _scope: 'saya' (ustadz hanya halaqahnya) atau 'all' (admin lihat semua)
@@ -204,7 +204,7 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
             ${hasPresensi ? `<button class="clay-btn primary" data-go="ustadz_absensi">Buka Absensi Sesi ${UI.esc(sesiAktif)}</button>` : ''}
             <button class="clay-btn secondary" data-go="ustadz_pembelajaran">Setoran &amp; Hafalan</button>
             ${Store.hasFeature('raport') ? '<button class="clay-btn ghost" data-go="ustadz_ujian">Penilaian Ujian</button>' : ''}
-            ${Store.hasFeature('raport') ? '<button class="clay-btn ghost" data-go="ustadz_raport">Raport Halaqah</button>' : ''}
+            ${(Store.hasFeature('raport') && Store.raportMenuAllowed()) ? '<button class="clay-btn ghost" data-go="ustadz_raport">Raport Halaqah</button>' : ''}
             ${(selfUstadz && hasPresensi) ? `<button class="clay-btn ghost" id="btn-dashboard-liburkan" style="color:#6d28d9;border-color:#ddd6fe">Liburkan Halaqah</button>` : ''}
           </div>
           ${hasPresensi ? `

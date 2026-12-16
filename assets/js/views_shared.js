@@ -107,7 +107,7 @@ const Shared = (() => {
         { view: 'admin_riwayat', label: 'Riwayat', icon: icon('riwayat') }
       ]
     };
-    const quickViews = (roleShortcuts[role] || []).filter(b => !bFeat[b.view] || hasFeat(bFeat[b.view])).slice(0, 4);
+    const quickViews = (roleShortcuts[role] || []).filter(b => (!bFeat[b.view] || hasFeat(bFeat[b.view])) && ((b.view || '') === 'wali_raport' || !(b.view || '').endsWith('_raport') || Store.raportMenuAllowed())).slice(0, 4);
     const bNavItems = [...quickViews, { action: 'menu', label: 'Menu', icon: icon('menu') }];
     const inQuickBar = quickViews.some(b => b.view === activeViewKey);
 
@@ -2483,6 +2483,10 @@ function exportLaporanExcel(filters) {
       UI.toast('Hanya murobbi kelas santri ini yang dapat mencetak/mengunduh rapot', 'error');
       return false;
     };
+    if (!isWali && !Store.raportMenuAllowed()) {
+      container.innerHTML = '<div class="clay-card"><div class="empty">Menu Raport hanya tersedia untuk murobbi kelas.</div></div>';
+      return;
+    }
     const allSantri = (opt.santriList || []).filter(s => s && s.status !== 'Nonaktif');
     const tahunOpts = [...new Set([...(db.tahunAjaran || ['2024/2025', '2025/2026', '2026/2027']), cfg.tahunAjaran].filter(Boolean))];
     const semOpts = [...new Set([...(db.semester || ['Ganjil', 'Genap']), cfg.semester].filter(Boolean))];
@@ -4724,7 +4728,7 @@ function exportLaporanExcel(filters) {
           <div class="row center" style="justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
             <div style="flex:1;min-width:210px"><input class="clay-input" id="uj-cari" type="search" value="${UI.esc(state.cari)}" placeholder="Cari nama atau NIS santri..." autocomplete="off"></div>
             <div class="row center" style="gap:8px;flex-wrap:wrap">
-              <button class="clay-btn ghost" type="button" id="uj-go-raport">Lihat Raport Santri</button>
+              ${Store.raportMenuAllowed() ? `<button class="clay-btn ghost" type="button" id="uj-go-raport">Lihat Raport Santri</button>` : ''}
               ${canEditGrades ? `<button class="clay-btn primary" type="button" id="uj-save-all">Simpan Nilai Ujian</button>` : ''}
             </div>
           </div>

@@ -123,7 +123,7 @@ const Admin = (() => {
     const isPengawas = role === 'pengawas';
     const unreadCount = session ? Store.notifFor(session.userId).filter(n => !n.read).length : 0;
     const notifLabel = 'Notifikasi' + (unreadCount > 0 ? ` <span class="badge blue sm" style="margin-left:4px">${unreadCount}</span>` : '');
-    const featFilter = items => items.filter(it => !it.feature || Store.hasFeature(it.feature));
+    const featFilter = items => items.filter(it => (!it.feature || Store.hasFeature(it.feature)) && (it.view !== 'admin_raport' || Store.raportMenuAllowed()));
     const hasQuranData = Store.hasFeature('ziyadah') || Store.hasFeature('mutqin') || Store.hasFeature('murojaah') || Store.hasFeature('quran');
     if (isPengawas) {
       return featFilter([
@@ -1626,7 +1626,7 @@ const Admin = (() => {
 
   function ustadzRowActions(ustadz) {
     const actions = [
-      ...(Store.hasFeature('raport') ? [{ label: 'Raport', cls: 'secondary', attr: ` data-raport-ustadz="${UI.esc(ustadz.id)}"`, title: 'Cetak / unduh raport halaqah ustadz ini' }] : []),
+      ...((Store.hasFeature('raport') && Store.raportMenuAllowed()) ? [{ label: 'Raport', cls: 'secondary', attr: ` data-raport-ustadz="${UI.esc(ustadz.id)}"`, title: 'Cetak / unduh raport halaqah ustadz ini' }] : []),
       { label: 'Edit', attr: ` data-edit="${UI.esc(ustadz.id)}"` },
       { label: 'Hapus', cls: 'danger', attr: ` data-del="${UI.esc(ustadz.id)}"` }
     ];
@@ -2386,7 +2386,7 @@ const Admin = (() => {
           ${h ? `<div class="muted" style="font-size:13px;margin-top:5px">Level: ${UI.esc(h.level || '-')} · ${UI.esc(h.hari || '-')} · ${UI.esc(h.jam || '-')} · ${UI.esc(h.ruangan || '-')}<br>Setoran Bacaan: <b>${h.setoranBacaan ? 'Aktif' : 'Nonaktif'}</b></div>` : '<div class="muted" style="font-size:13px;margin-top:5px">Santri yang belum memiliki halaqah aktif.</div>'}
         </div>
         ${h ? `<div>${rowActionButtons([
-          ...(Store.hasFeature('raport') ? [{ label: 'Raport Halaqah', cls: 'primary', attr: ` data-raport-halaqah="${UI.esc(h.id)}"`, title: 'Cetak / unduh raport 1 halaqah ini' }] : []),
+          ...((Store.hasFeature('raport') && Store.raportMenuAllowed()) ? [{ label: 'Raport Halaqah', cls: 'primary', attr: ` data-raport-halaqah="${UI.esc(h.id)}"`, title: 'Cetak / unduh raport 1 halaqah ini' }] : []),
           { label: 'Edit Halaqah', attr: ` data-edit-halaqah="${UI.esc(h.id)}"` },
           { label: 'Hapus', cls: 'danger', attr: ` data-del="${UI.esc(h.id)}"` }
         ])}</div>` : ''}
