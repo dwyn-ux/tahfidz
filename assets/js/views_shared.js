@@ -1739,15 +1739,11 @@ function exportLaporanExcel(filters) {
         return u ? ((u.namaArab || '').trim() || u.nama) : '';
       }).filter(Boolean)
     ))];
-    const primaryUstadz = (saved && saved.ustadzId ? Store.findUstadz(saved.ustadzId) : null)
-      || Store.halaqahForSantri(s).flatMap(h => Store.ustadzIdsForHalaqah(h).map(id => Store.findUstadz(id))).find(Boolean)
-      || null;
     const cfg = db.settings || {};
     const murobbi = Store.murobbiUntukSantri ? Store.murobbiUntukSantri(s) : null;
     const murobbiLabel = murobbi ? (murobbi.nama || '') : '';
     const murobbiLabelArab = murobbi ? ((murobbi.namaArab || '').trim() || murobbiLabel) : '';
     const murobbiTtd = UI.safeUrl((murobbi && murobbi.ttd) || '');
-    const ustadzTtd = UI.safeUrl((saved && saved.ttdUstadz) || (primaryUstadz && primaryUstadz.ttd) || '');
     const pimpinanTtd = UI.safeUrl(cfg.ttdPimpinan || '');
     const capLembaga = UI.safeUrl(cfg.capLembaga || '');
 
@@ -1770,7 +1766,6 @@ function exportLaporanExcel(filters) {
       catatanArab: saved ? (saved.catatanArab || '') : '',
       ustadzLabel: ustadzList.join(', ') || '-',
       ustadzLabelArab: ustadzListArab.join('، ') || (ustadzList.join(', ') || '-'),
-      ustadzTtd,
       murobbi, murobbiLabel, murobbiLabelArab, murobbiTtd,
       pimpinanTtd,
       capLembaga
@@ -2014,7 +2009,6 @@ function exportLaporanExcel(filters) {
 
     const blankName = '( .............................. )';
     const waliIdName = s.namaWali || blankName;
-    const ustIdName = info.ustadzLabel !== '-' ? info.ustadzLabel : blankName;
     const murobbiIdName = info.murobbiLabel || blankName;
     // Susunan cetak: kiri Orang Tua, tengah Mudir, kanan Murobbi.
     // Semua blok sengaja tanpa baris tanggal supaya jabatan sejajar; tanggal
@@ -2029,41 +2023,22 @@ function exportLaporanExcel(filters) {
         ttdUrl: '', capUrl: ''
       }
     ];
-    if (info.murobbi) {
-      signs.push({
-        key: 'pimpinan',
-        idTop: 'Mengetahui,', arTop: 'يعتمد،',
-        idRole: jabPimpinan, arRole: jabAr,
-        name: isRtl ? namaPimpinanAr : namaPimpinan,
-        nameAr: (cfg.namaPimpinanArab || '').trim(),
-        ttdUrl: info.pimpinanTtd, capUrl: info.capLembaga
-      });
-      signs.push({
-        key: 'murobbi',
-        idTop: '', arTop: '',
-        idRole: 'Murobbi / Wali Kelas', arRole: 'المربي / ولي الفصل',
-        name: isRtl ? (info.murobbiLabelArab || murobbiIdName) : murobbiIdName,
-        nameAr: isRtl ? '' : (String((info.murobbi && info.murobbi.namaArab) || '').trim()),
-        ttdUrl: info.murobbiTtd, capUrl: ''
-      });
-    } else {
-      signs.push({
-        key: 'ustadz',
-        idTop: '', arTop: '',
-        idRole: 'Ustadz Pembimbing', arRole: 'الأستاذ المشرف',
-        name: isRtl ? (ustadzArStr !== '-' ? ustadzArStr : blankName) : ustIdName,
-        nameAr: ustadzArStr !== info.ustadzLabel && ustadzArStr !== '-' ? ustadzArStr : '',
-        ttdUrl: info.ustadzTtd, capUrl: ''
-      });
-      signs.push({
-        key: 'pimpinan',
-        idTop: 'Mengetahui,', arTop: 'يعتمد،',
-        idRole: jabPimpinan, arRole: jabAr,
-        name: isRtl ? namaPimpinanAr : namaPimpinan,
-        nameAr: (cfg.namaPimpinanArab || '').trim(),
-        ttdUrl: info.pimpinanTtd, capUrl: info.capLembaga
-      });
-    }
+    signs.push({
+      key: 'pimpinan',
+      idTop: 'Mengetahui,', arTop: 'يعتمد،',
+      idRole: jabPimpinan, arRole: jabAr,
+      name: isRtl ? namaPimpinanAr : namaPimpinan,
+      nameAr: (cfg.namaPimpinanArab || '').trim(),
+      ttdUrl: info.pimpinanTtd, capUrl: info.capLembaga
+    });
+    signs.push({
+      key: 'murobbi',
+      idTop: '', arTop: '',
+      idRole: 'Murobbi / Wali Kelas', arRole: 'المربي / ولي الفصل',
+      name: isRtl ? (info.murobbiLabelArab || murobbiIdName) : murobbiIdName,
+      nameAr: isRtl ? '' : (String((info.murobbi && info.murobbi.namaArab) || '').trim()),
+      ttdUrl: info.murobbiTtd, capUrl: ''
+    });
     // Model 3 memakai urutan RTL, jadi dibalik agar urutan visual tetap
     // kiri Orang Tua – tengah Mudir – kanan Murobbi.
     if (isRtl) signs.reverse();
@@ -2493,6 +2468,19 @@ function exportLaporanExcel(filters) {
     const isWali = opt.mode === 'wali';
     const isAdmin = Store.getSession()?.role === 'admin';
     const canEdit = !!opt.canEdit;
+    const raportMyUstadzId = Store.getSession()?.refId || '';
+    // Cetak/unduh rapot hanya untuk murobbi kelas santri itu (admin: semua; wali: anaknya sendiri).
+    const canPrintRaportFor = santri => {
+      if (isWali || isAdmin) return true;
+      if (!raportMyUstadzId || !santri) return false;
+      const m = Store.murobbiUntukSantri ? Store.murobbiUntukSantri(santri) : null;
+      return !!m && m.id === raportMyUstadzId;
+    };
+    const guardPrintRaport = santri => {
+      if (canPrintRaportFor(santri)) return true;
+      UI.toast('Hanya murobbi kelas santri ini yang dapat mencetak/mengunduh rapot', 'error');
+      return false;
+    };
     const allSantri = (opt.santriList || []).filter(s => s && s.status !== 'Nonaktif');
     const tahunOpts = [...new Set([...(db.tahunAjaran || ['2024/2025', '2025/2026', '2026/2027']), cfg.tahunAjaran].filter(Boolean))];
     const semOpts = [...new Set([...(db.semester || ['Ganjil', 'Genap']), cfg.semester].filter(Boolean))];
@@ -2770,7 +2758,6 @@ function exportLaporanExcel(filters) {
               </div>`}
             </div>`).join('')}
         </div>` : '';
-      let _rpTtdUstadz = UI.safeUrl((cur && cur.ttdUstadz) || '') || '';
       const mEdit = UI.openModal({
         title: `Input Catatan & Nilai Raport — ${s.nama}`,
         sub: `${state.tahunAjaran} · Semester ${state.semester}`,
@@ -2781,18 +2768,7 @@ function exportLaporanExcel(filters) {
             <div style="flex:1;min-width:220px">${UI.field('Catatan Ustadz / Pembimbing', `<textarea class="clay-textarea" id="rp-f-cat" rows="4" placeholder="Contoh: Hafalan lancar, pertahankan murojaah rutin di rumah.">${UI.esc(cur ? cur.catatan : info.catatan)}</textarea>`)}</div>
             <div style="flex:1;min-width:220px">${UI.field('Catatan Ustadz (Arab — Opsional)', `<textarea class="clay-textarea" id="rp-f-cat-arab" dir="rtl" rows="4" placeholder="ملاحظات المشرف باللغة العربية (اختياري)">${UI.esc(cur ? (cur.catatanArab || '') : '')}</textarea>`)}</div>
           </div>
-          <div style="margin-top:8px">
-            <label class="field-label">TTD Ustadz Pembimbing (opsional, menimpa TTD bawaan)</label>
-            <div class="row center" style="gap:8px;flex-wrap:wrap">
-              <div id="rp-f-ttd-prev" style="width:130px;height:52px;border:1px dashed var(--border);border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden">
-                ${(_rpTtdUstadz || info.ustadzTtd) ? `<img src="${UI.esc(_rpTtdUstadz || info.ustadzTtd)}" style="max-width:95%;max-height:48px;object-fit:contain">` : '<span class="muted" style="font-size:11px">Belum ada TTD</span>'}
-              </div>
-              <label class="clay-btn sm ghost" style="cursor:pointer">Upload TTD
-                <input type="file" id="rp-f-ttd-up" accept="image/*" style="display:none">
-              </label>
-              <button class="clay-btn sm ghost" type="button" id="rp-f-ttd-del" style="color:#dc2626">Reset / Hapus</button>
-            </div>
-          </div>`,
+`,
         actions: [
           { label: 'Batal', role: 'cancel', onClick: (m, c) => c() },
           { label: 'Simpan Raport', role: 'primary', cls: 'primary', onClick: async (m, c) => {
@@ -2866,7 +2842,6 @@ function exportLaporanExcel(filters) {
               catatanArab: (m.querySelector('#rp-f-cat-arab')?.value || '').trim(),
               nilaiKajian,
               nilaiUjian,
-              ttdUstadz: _rpTtdUstadz,
               _created: Date.now()
             };
             if (existing) Object.assign(existing, payload);
@@ -2880,19 +2855,6 @@ function exportLaporanExcel(filters) {
           } }
         ]
       });
-      const prevEl = mEdit.modal.querySelector('#rp-f-ttd-prev');
-      mEdit.modal.querySelector('#rp-f-ttd-up').onchange = async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        try {
-          _rpTtdUstadz = await UI.readImageDataUrl(file, 420, 180);
-          prevEl.innerHTML = `<img src="${UI.esc(_rpTtdUstadz)}" style="max-width:95%;max-height:48px;object-fit:contain">`;
-        } catch (err) { UI.toast(err.message, 'error'); }
-      };
-      mEdit.modal.querySelector('#rp-f-ttd-del').onclick = () => {
-        _rpTtdUstadz = '';
-        prevEl.innerHTML = '<span class="muted" style="font-size:11px">Belum ada TTD</span>';
-      };
       mEdit.modal.querySelectorAll('[data-kajian-regen]').forEach(btn => {
         btn.onclick = () => {
           const meta = kajianMeta[Number(btn.dataset.kajianRegen)];
@@ -3071,17 +3033,15 @@ function exportLaporanExcel(filters) {
       const fontsWait = (d.model !== 'model1' && document.fonts && document.fonts.ready)
         ? Promise.race([document.fonts.ready.catch(() => {}), new Promise(res => setTimeout(res, 1000))])
         : Promise.resolve();
-      const [logoImg, ustTtdImg, murobbiTtdImg, pimTtdImg, capImg] = await Promise.all([
+      const [logoImg, murobbiTtdImg, pimTtdImg, capImg] = await Promise.all([
         loadCanvasImage(cfg.logo),
-        loadCanvasImage(info.ustadzTtd),
         loadCanvasImage(info.murobbiTtd),
         loadCanvasImage(info.pimpinanTtd),
         loadCanvasImage(info.capLembaga),
         fontsWait
       ]);
-      // TTD ditentukan dari peran blok tanda tangan, bukan dari urutan, karena
-      // blok Murobbi/Wali Kelas hanya muncul saat kelas punya penugasan.
-      const ttdForSign = sc => ({ murobbi: murobbiTtdImg, ustadz: ustTtdImg, pimpinan: pimTtdImg }[sc.key] || null);
+      // TTD ditentukan dari peran blok tanda tangan, bukan dari urutan.
+      const ttdForSign = sc => ({ murobbi: murobbiTtdImg, pimpinan: pimTtdImg }[sc.key] || null);
       const W = 1240, pad = 74, innerW = W - pad * 2;
       const tmp = document.createElement('canvas');
       const ctx0 = tmp.getContext('2d');
@@ -3941,6 +3901,7 @@ function exportLaporanExcel(filters) {
     }
 
     async function downloadRaportJpg(info) {
+      if (!guardPrintRaport(info.s)) return;
       const { canvas, linkName } = await buildRaportCanvas(info);
       const link = document.createElement('a');
       link.href = canvas.toDataURL('image/jpeg', 0.94);
@@ -3964,9 +3925,10 @@ function exportLaporanExcel(filters) {
       return 'Santri';
     }
 
-    async function downloadRaportZip(infos) {
+    async function downloadRaportZip(infosIn) {
+      const infos = (infosIn || []).filter(info => canPrintRaportFor(info.s));
       if (!infos.length) {
-        UI.toast('Tidak ada data raport untuk diunduh', 'error');
+        UI.toast('Tidak ada rapot yang boleh Anda cetak/unduh (hanya murobbi kelasnya)', 'error');
         return;
       }
       const origText = zipAllBtn ? zipAllBtn.textContent : '';
@@ -4015,6 +3977,10 @@ function exportLaporanExcel(filters) {
       }
     }
 
+    function printRaportSheetsSafe(info) {
+      printRaportSheets(buildRaportSheetHtml(info, state), `Raport_${info.s.nama.replace(/\s+/g, '_')}_${state.semester}${raportFileSuffix(state.model)}`, state.paper, state.margin);
+    }
+
     function openWaRaportModal(info) {
       const initialPhone = Store.waNomorWali(info.s.id) || '';
       const initialMsg = buildRaportWaText(info);
@@ -4026,11 +3992,11 @@ function exportLaporanExcel(filters) {
         bodyHTML: `
           ${UI.field('Nomor WhatsApp Wali (otomatis diformat 62...)', `<input class="clay-input" id="rp-wa-phone" value="${UI.esc(initialPhone)}" placeholder="Contoh: 081234567890">`)}
           ${UI.field('Isi Pesan Raport (bisa diedit sebelum dikirim)', `<textarea class="clay-textarea" id="rp-wa-msg" rows="11" style="font-size:12.5px;line-height:1.45">${UI.esc(initialMsg)}</textarea>`)}
-          <div class="row center" style="gap:8px;flex-wrap:wrap;margin-top:6px">
+          ${canPrintRaportFor(info.s) ? `<div class="row center" style="gap:8px;flex-wrap:wrap;margin-top:6px">
             <button class="clay-btn sm secondary" type="button" id="rp-wa-dl-jpg">⬇ Unduh Raport JPG (TTD &amp; Cap)</button>
             <button class="clay-btn sm ghost" type="button" id="rp-wa-dl-pdf">Cetak / Simpan PDF (TTD &amp; Cap)</button>
-          </div>
-          <div class="muted" style="font-size:12px;margin-top:6px">Unduh Raport JPG/PDF bertanda tangan &amp; cap untuk dilampirkan di chat, lalu klik <b>Buka WhatsApp</b>${canBridge ? ' atau <b>Kirim via WA Bridge</b>' : ''}.</div>`,
+          </div>` : ''}
+          <div class="muted" style="font-size:12px;margin-top:6px">Klik <b>Buka WhatsApp</b>${canBridge ? ' atau <b>Kirim via WA Bridge</b>' : ''} untuk mengirim teks rapot ke wali.</div>`,
         actions: [
           { label: 'Tutup', cls: 'ghost', onClick: (m, c) => c() },
           { label: 'Salin Teks', cls: 'ghost', onClick: async (m) => {
@@ -4060,7 +4026,7 @@ function exportLaporanExcel(filters) {
       const dlJpgBtn = waModal.querySelector('#rp-wa-dl-jpg');
       if (dlJpgBtn) dlJpgBtn.onclick = () => downloadRaportJpg(info);
       const dlPdfBtn = waModal.querySelector('#rp-wa-dl-pdf');
-      if (dlPdfBtn) dlPdfBtn.onclick = () => printRaportSheets(buildRaportSheetHtml(info, state), `Raport_${info.s.nama.replace(/\s+/g, '_')}_${state.semester}${fileSuffix}`, state.paper, state.margin);
+      if (dlPdfBtn) dlPdfBtn.onclick = () => { if (guardPrintRaport(info.s)) printRaportSheetsSafe(info); };
     }
 
     function syncMainMarginInputs() {
@@ -4149,9 +4115,9 @@ function exportLaporanExcel(filters) {
         bodyHTML: `${previewStyle}<div id="rp-modal-pdf-host"></div>`,
         actions: [
           { label: 'Tutup', cls: 'ghost', onClick: (m, c) => c() },
-          { label: 'Unduh JPG', cls: 'ghost', onClick: () => downloadRaportJpg(info) },
+          ...(canPrintRaportFor(info.s) ? [{ label: 'Unduh JPG', cls: 'ghost', onClick: () => downloadRaportJpg(info) }] : []),
           ...(!isWali ? [{ label: 'Kirim WA', cls: 'secondary', onClick: () => openWaRaportModal(info) }] : []),
-          { label: 'Cetak / Simpan PDF', cls: 'primary', onClick: () => printRaportSheets(buildRaportSheetHtml(info, state), docTitle, state.paper, state.margin) }
+          ...(canPrintRaportFor(info.s) ? [{ label: 'Cetak / Simpan PDF', cls: 'primary', onClick: () => printRaportSheets(buildRaportSheetHtml(info, state), docTitle, state.paper, state.margin) }] : [])
         ]
       });
       mountRaportPdfPreview(modal.modal.querySelector('#rp-modal-pdf-host'), info, docTitle);
@@ -4172,7 +4138,7 @@ function exportLaporanExcel(filters) {
 
     function paint() {
       const list = filteredSantri().map(s => buildRaportInfo(s, state));
-      updateBulkButtons(list.length);
+      updateBulkButtons(isWali ? list.length : list.filter(info => canPrintRaportFor(info.s)).length);
       if (isWali) {
         if (!list.length) {
           bodyEl.innerHTML = '<div class="empty">Data santri tidak tersedia.</div>';
@@ -4216,7 +4182,7 @@ function exportLaporanExcel(filters) {
             <div class="row" style="gap:6px;flex-wrap:wrap">
               ${canEdit ? `<button class="clay-btn sm secondary" type="button" data-rp-edit="${info.s.id}">Input / Edit</button>` : ''}
               <button class="clay-btn sm ghost" type="button" data-rp-wa="${info.s.id}">Kirim WA</button>
-              <button class="clay-btn sm primary" type="button" data-rp-view="${info.s.id}">Lihat &amp; Cetak</button>
+              ${canPrintRaportFor(info.s) ? `<button class="clay-btn sm primary" type="button" data-rp-view="${info.s.id}">Lihat &amp; Cetak</button>` : `<button class="clay-btn sm ghost" type="button" data-rp-view="${info.s.id}">Lihat</button>`}
             </div>
           </td>
         </tr>`;
@@ -4309,7 +4275,9 @@ function exportLaporanExcel(filters) {
       paint();
     };
     if (printAllBtn) printAllBtn.onclick = () => {
-      const sheets = filteredSantri().map(s => buildRaportSheetHtml(buildRaportInfo(s, state), state)).join('');
+      const allowedSantri = filteredSantri().filter(s => canPrintRaportFor(s));
+      if (!allowedSantri.length) { UI.toast('Tidak ada rapot yang boleh Anda cetak (hanya murobbi kelasnya)', 'error'); return; }
+      const sheets = allowedSantri.map(s => buildRaportSheetHtml(buildRaportInfo(s, state), state)).join('');
       printRaportSheets(sheets, `Raport_${bulkScopeSlug()}_${safeFilename(state.tahunAjaran)}_${safeFilename(state.semester)}${raportFileSuffix(state.model)}`, state.paper, state.margin);
     };
     if (zipAllBtn) zipAllBtn.onclick = () => {
