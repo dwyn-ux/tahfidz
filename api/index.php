@@ -43,6 +43,44 @@ switch ($action) {
         send(['token' => makeToken($pub), 'user' => $pub]);
         break;
 
+    /* ---------------- GOOGLE LOGIN (admin via Gmail) ----------------
+     * Client ID dikirim ke frontend lewat action google_config.
+     * Token access dari Google Identity Services ditukar di server
+     * untuk mendapatkan email, lalu akun admin dibuat bila belum ada. */
+    case 'google_config':
+        send(['clientId' => googleClientId()]);
+        break;
+
+    case 'google_login':
+        $b = body();
+        $accessToken = trim((string)($b['accessToken'] ?? ''));
+        if ($accessToken === '') err('accessToken diperlukan.', 400);
+        $info = googleAccessTokenInfo($accessToken);
+        if (!is_array($info) || empty($info['email'])) err('Token Google tidak valid atau tidak berisi email.', 401);
+        $email = trim((string)$info['email']);
+        ensureSuperuserSeed();
+        $u = getUserByUsername($email);
+        if (!$u) {
+            $u = [
+                'id' => uid('usr'),
+                'username' => $email,
+                'password' => password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT),
+                'role' => 'admin',
+                'refId' => null,
+            ];
+            $ins = pdo()->prepare(insertIgnoreSQL('users', ['id', 'username', 'password', 'role', 'refId']));
+            $ins->execute([$u['id'], $u['username'], $u['password'], $u['role'], null]);
+        }
+        if ($u['role'] !== 'admin' && $u['role'] !== 'superuser') err('Akses melalui Google sign-in hanya untuk akun admin.', 403);
+        $srvSettings = getSettings();
+        if ($u['role'] !== 'superuser') {
+            $subErr = subscriptionBlockedReason($srvSettings);
+            if ($subErr !== null) err($subErr, 403);
+        }
+        $pub = publicUser($u);
+        send(['token' => makeToken($pub), 'user' => $pub]);
+        break;
+
     case 'me':
         $u = requireAuth();
         send(['user' => ['id' => $u['uid'], 'role' => $u['role'], 'refId' => $u['refId']]]);

@@ -143,6 +143,7 @@ ini" dan "jam kirim" sama dengan yang dilihat pengguna.
    APP_TIMEZONE=Asia/Jakarta  # zona waktu lembaga; server sering UTC
    INSTALL_TOKEN=<string acak>  # dipakai sekali untuk menjalankan installer
    ADMIN_PASSWORD=<password admin awal>
+   GOOGLE_CLIENT_ID=<client id dari Google Cloud Console>  # untuk login admin via Gmail
    ```
 
 3. **Upload semua file** ke `public_html` (atau subfolder) hosting Anda.

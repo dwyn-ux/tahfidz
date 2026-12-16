@@ -18,8 +18,8 @@ const Auth = (() => {
           </div>
 
           <form id="login-form">
-            <label class="field-label" style="font-size:12.5px;font-weight:600">Username / No. HP</label>
-            <input class="clay-input" id="login-user" placeholder="Masukkan username atau no. HP" required autocomplete="username" />
+            <label class="field-label" style="font-size:12.5px;font-weight:600">Username / No. HP / Email (Gmail)</label>
+            <input class="clay-input" id="login-user" placeholder="Masukkan username, no. HP, atau email Gmail" required autocomplete="username" />
             <label class="field-label" style="font-size:12.5px;font-weight:600;margin-top:12px">Password</label>
             <input class="clay-input" id="login-pass" type="password" placeholder="••••••••" required autocomplete="current-password" />
             <div id="login-error" style="display:${initialError ? 'block' : 'none'};margin-top:12px;padding:10px 12px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:13px">${initialError ? UI.esc(initialError) : ''}</div>
@@ -28,10 +28,11 @@ const Auth = (() => {
 
           <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px">
             <button class="clay-btn ghost sm" id="open-quran" style="width:100%;justify-content:center;font-size:13px">Buka Mushaf Al-Qur'an (Tanpa Login)</button>
+            <button class="clay-btn ghost sm" id="google-login-btn" style="width:100%;justify-content:center;font-size:13px">Masuk dengan Gmail (Admin)</button>
             <button class="clay-btn primary sm pwa-install-btn" id="btn-login-install" style="width:100%;justify-content:center;display:none;background:var(--primary);color:#fff">Install Aplikasi Tahfidzku</button>
           </div>
           <div class="muted" style="font-size:11.5px;margin-top:14px;text-align:center">
-            Peran akun dikenali secara otomatis berdasarkan data lembaga.
+            Akun admin dapat masuk dengan email Gmail (Masuk dengan Gmail) atau username/password. Wali tetap memakai username atau no. HP.
           </div>
         </div>
       </div>`;
@@ -68,9 +69,73 @@ const Auth = (() => {
     const qBtn = app.querySelector('#open-quran');
     if (qBtn) qBtn.onclick = () => { App.navigate('quran'); };
 
+    const gBtn = app.querySelector('#google-login-btn');
+    if (gBtn) gBtn.onclick = async () => {
+      let clientId = null;
+      try {
+        const cfg = await Store.api('google_config');
+        if (cfg && cfg.clientId) clientId = cfg.clientId;
+      } catch (e) { /* abaikan, lanjut ke pengecekan di bawah */ }
+      if (!clientId) {
+        UI.toast('Google sign-in belum dikonfigurasi. Isi GOOGLE_CLIENT_ID di api/.env.', 'error');
+        return;
+      }
+      if (!(typeof google !== 'undefined' && google.accounts && google.accounts.oauth2)) {
+        const loaded = await loadGoogleGis();
+        if (!loaded || !(typeof google !== 'undefined' && google.accounts && google.accounts.oauth2)) {
+          UI.toast('Gagal memuat Google Identity Services.', 'error');
+          return;
+        }
+      }
+      gBtn.disabled = true;
+      gBtn.textContent = 'Membuka akun Google...';
+      try {
+        const client = google.accounts.oauth2.initTokenClient({ client_id: clientId, scope: 'openid email profile' });
+        const cred = await client.requestAccessToken({ prompt: 'select_account' });
+        if (!cred || !cred.access_token) {
+          const reason = (cred && (cred.error_description || cred.error)) || 'Gagal dapat akses akun Google.';
+          UI.toast(reason, 'error');
+          return;
+        }
+        const res = await Store.api('google_login', { method: 'POST', body: { accessToken: cred.access_token } });
+        Store.setToken(res.token);
+        try {
+          await Store.load();
+        } catch (err) {
+          const msg = 'Gagal memuat data: ' + (err.message || '');
+          UI.toast(msg, 'error');
+          return;
+        }
+        UI.toast('Login berhasil', 'success');
+        App.start({ dataLoaded: true });
+      } catch (err) {
+        UI.toast((err && err.message) || 'Login Google gagal.', 'error');
+      } finally {
+        gBtn.disabled = false;
+        gBtn.textContent = 'Masuk dengan Gmail (Admin)';
+      }
+    };
+
     const pwaInstallBtn = app.querySelector('#btn-login-install');
     if (pwaInstallBtn) pwaInstallBtn.onclick = () => PWA.promptInstall();
     if (typeof PWA !== 'undefined' && PWA.renderInstallButtons) PWA.renderInstallButtons();
+  }
+
+  function loadGoogleGis() {
+    return new Promise((resolve) => {
+      if (window.google && window.google.accounts && window.google.accounts.oauth2) { resolve(true); return; }
+      const existing = document.querySelector('script[src*="accounts.google.com/gsi/client"]');
+      if (existing) {
+        existing.addEventListener('load', () => resolve(true));
+        existing.addEventListener('error', () => resolve(false));
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.addEventListener('load', () => resolve(true));
+      s.addEventListener('error', () => resolve(false));
+      document.head.appendChild(s);
+    });
   }
 
   return { renderLogin };

@@ -914,6 +914,34 @@ function syncAttendanceWaliNotifications(): void {
     }
 }
 
+/* ---------------- Google OAuth (admin login via Gmail) ---------------- */
+function googleClientId(): string {
+    global $envVars;
+    return trim((string)($envVars['GOOGLE_CLIENT_ID'] ?? ''));
+}
+function googleAccessTokenInfo(string $accessToken): ?array {
+    $url = 'https://oauth2.googleapis.com/tokeninfo?access_token=' . urlencode($accessToken);
+    $out = false;
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_USERAGENT => 'Tahfidzku/1.0',
+        ]);
+        $out = curl_exec($ch);
+        curl_close($ch);
+    } else {
+        $ctx = stream_context_create(['http' => ['timeout' => 10, 'ignore_errors' => true]]);
+        $out = @file_get_contents($url, false, $ctx);
+    }
+    if ($out === false || !is_string($out)) return null;
+    $data = json_decode($out, true);
+    return is_array($data) ? $data : null;
+}
+
 /* ---------------- Users ---------------- */
 function getUserByUsername($username) {
     $stmt = pdo()->prepare('SELECT * FROM users WHERE username = ?');
