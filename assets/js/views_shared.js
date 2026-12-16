@@ -2467,10 +2467,13 @@ function exportLaporanExcel(filters) {
     const isWali = opt.mode === 'wali';
     const isAdmin = Store.getSession()?.role === 'admin';
     const canEdit = !!opt.canEdit;
-    const raportMyUstadzId = Store.getSession()?.refId || '';
-    // Cetak/unduh rapot hanya untuk murobbi kelas santri itu (admin: semua; wali: anaknya sendiri).
+    // Akun yang terhubung ke profil ustadz diperlakukan sebagai ustadz untuk izin cetak,
+    // walau role-nya admin (mis. ustadz yang dinaikkan jadi admin tetap membawa refId ustadz).
+    const raportMyUstadzId = (() => { const r = Store.getSession()?.refId || ''; return r && Store.findUstadz(r) ? r : ''; })();
+    const isPureAdmin = ['admin', 'superuser'].includes(Store.getSession()?.role || '') && !raportMyUstadzId;
+    // Cetak/unduh rapot hanya untuk murobbi kelas santri itu (admin murni: semua; wali: anaknya sendiri).
     const canPrintRaportFor = santri => {
-      if (isWali || isAdmin) return true;
+      if (isWali || isPureAdmin) return true;
       if (!raportMyUstadzId || !santri) return false;
       const m = Store.murobbiUntukSantri ? Store.murobbiUntukSantri(santri) : null;
       return !!m && m.id === raportMyUstadzId;
