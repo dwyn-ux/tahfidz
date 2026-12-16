@@ -1554,20 +1554,6 @@ function exportLaporanExcel(filters) {
     return m === 'model3' ? 'مقبول (د)' : (m === 'model2' ? 'D (Maqbul / مقبول)' : 'D (Maqbul)');
   }
 
-  function raportSikapLabel(sikap, model = 'model1') {
-    const m = normalizeRaportModel(model);
-    const raw = sikap || '-';
-    const arMap = {
-      'Sangat Baik': 'ممتاز',
-      'Baik': 'جيد',
-      'Cukup': 'مقبول',
-      'Perlu Bimbingan': 'يحتاج إلى توجيه'
-    };
-    const ar = arMap[raw];
-    if (!ar || m === 'model1') return raw;
-    return m === 'model3' ? ar : `${raw} (${ar})`;
-  }
-
   function raportSemesterLabel(sem, model = 'model1') {
     const m = normalizeRaportModel(model);
     const arMap = { Ganjil: 'الفصل الأول', Genap: 'الفصل الثاني' };
@@ -1780,11 +1766,8 @@ function exportLaporanExcel(filters) {
       predikat: raportPredikat(avgNilai),
       kehadiran,
       saved,
-      sikap: saved ? (saved.sikap || '-') : '-',
       catatan: saved ? (saved.catatan || '') : (fallbackCat ? fallbackCat.isi : ''),
       catatanArab: saved ? (saved.catatanArab || '') : '',
-      rekomendasi: saved ? (saved.rekomendasi || '') : '',
-      rekomendasiArab: saved ? (saved.rekomendasiArab || '') : '',
       ustadzLabel: ustadzList.join(', ') || '-',
       ustadzLabelArab: ustadzListArab.join('، ') || (ustadzList.join(', ') || '-'),
       ustadzTtd,
@@ -1910,7 +1893,6 @@ function exportLaporanExcel(filters) {
     const formatUjianSub = (u) => {
       const parts = [];
       if (u.kesalahan) parts.push(`Kesalahan: ${u.kesalahan}`);
-      if (u.pengujiNama) parts.push(`Penguji: ${u.pengujiNama}`);
       if (u.catatan) parts.push(u.catatan);
       return parts.join(' · ');
     };
@@ -1921,7 +1903,6 @@ function exportLaporanExcel(filters) {
       const capAr = u.materiArab || (u.materi ? u.materi : defaultCapAr);
       const arSubParts = [];
       if (u.kesalahanArab || u.kesalahan) arSubParts.push(`الأخطاء: ${u.kesalahanArab || u.kesalahan}`);
-      if (u.pengujiNama) arSubParts.push(`المختبر: ${u.pengujiNama}`);
       progRows.push({
         idName,
         arName,
@@ -1937,7 +1918,7 @@ function exportLaporanExcel(filters) {
       });
     };
     pushUjianRow(info.ujianTahsin, 'Nilai Ujian Tahsin', 'درجة اختبار التحسين', 'Ujian Akhir Tahsin', 'اختبار التحسين');
-    pushUjianRow(info.ujianTahfidz, 'Nilai Ujian Tahfidz', 'درجة اختبار التحفيظ', 'Ujian Akhir Tahfidz', 'اختبار التحفيظ');
+    pushUjianRow(info.ujianTahfidz, 'Tahfidz', 'درجة اختبار التحفيظ', 'Ujian Akhir Tahfidz', 'اختبار التحفيظ');
     if (Store.hasFeature('talim')) {
       if (info.kajianItems.length) {
         info.kajianItems.forEach(k => {
@@ -1947,8 +1928,8 @@ function exportLaporanExcel(filters) {
             arName: `مادة ${k.mapel}`,
             idCap: k.capaian,
             arCap: k.capaianArab || (k.hasCustomCapaian ? k.capaian : k.defaultCapaianAr),
-            idSub: k.kitab ? `Kitab: ${k.kitab}` : '',
-            arSub: k.kitab ? `الكتاب: ${k.kitab}` : '',
+            idSub: '',
+            arSub: '',
             nilai: k.nilai,
             nilaiAr: k.nilai ? toArabicDigits(k.nilai) : '',
             pred: raportPredikat(k.nilai, model),
@@ -2023,22 +2004,11 @@ function exportLaporanExcel(filters) {
       ...(hasKajianAtt ? [{ idName: 'Kajian', arName: 'الدرس العلمي', att: info.talimAbsen }] : [])
     ] : [];
 
-    const sikapArOnly = info.sikap && info.sikap !== '-' ? raportSikapLabel(info.sikap, 'model3') : '';
     const closingRows = [
-      {
-        idLabel: 'Akhlaq & Kedisiplinan', arLabel: 'الأخلاق والانضباط',
-        valId: info.sikap || '-', valAr: sikapArOnly !== info.sikap ? sikapArOnly : '',
-        val: isRtl ? (sikapArOnly || '-') : (info.sikap || '-'), multiline: false
-      },
       {
         idLabel: 'Catatan Ustadz', arLabel: 'ملاحظات المشرف',
         valId: info.catatan || '-', valAr: info.catatanArab || '',
         val: isRtl ? (info.catatanArab || info.catatan || '-') : (info.catatan || '-'), multiline: true
-      },
-      {
-        idLabel: 'Rekomendasi', arLabel: 'التوصيات',
-        valId: info.rekomendasi || '-', valAr: info.rekomendasiArab || '',
-        val: isRtl ? (info.rekomendasiArab || info.rekomendasi || '-') : (info.rekomendasi || '-'), multiline: false
       }
     ];
 
@@ -2191,7 +2161,7 @@ function exportLaporanExcel(filters) {
           </table>` : ''}
 
           <div class="rp-closing">
-            <div class="rp-sec">${d.attRows.length ? 'C' : 'B'}. Akhlaq, Catatan Pembimbing &amp; Rekomendasi</div>
+            <div class="rp-sec">${d.attRows.length ? 'C' : 'B'}. Catatan Pembimbing</div>
             <table class="rp-table">
               <tbody>
                 ${d.closingRows.map(cr => `<tr><td style="width:170px"><b>${UI.esc(cr.idLabel)}</b></td><td${cr.multiline ? ' style="white-space:pre-line"' : ''}>${UI.esc(cr.val)}</td></tr>`).join('')}
@@ -2299,7 +2269,7 @@ function exportLaporanExcel(filters) {
           </table>` : ''}
 
           <div class="rp-closing">
-            <div class="rp-sec rp-sec-bi"><span>${d.attRows.length ? 'C' : 'B'}. Akhlaq, Catatan Pembimbing &amp; Rekomendasi</span><span class="rp-ar-sec" dir="rtl">السلوك وملاحظات المشرف والتوصيات</span></div>
+            <div class="rp-sec rp-sec-bi"><span>${d.attRows.length ? 'C' : 'B'}. Catatan Pembimbing</span><span class="rp-ar-sec" dir="rtl">ملاحظات المشرف</span></div>
             <table class="rp-table">
               <tbody>
                 ${d.closingRows.map(cr => `<tr><td style="width:190px"><b>${UI.esc(cr.idLabel)}</b><div class="rp-ar-sub" dir="rtl">${UI.esc(cr.arLabel)}</div></td><td${cr.multiline ? ' style="white-space:pre-line"' : ''}><div>${UI.esc(cr.valId)}</div>${cr.valAr ? `<div class="rp-ar-cap" dir="rtl">${UI.esc(cr.valAr)}</div>` : ''}</td></tr>`).join('')}
@@ -2383,7 +2353,7 @@ function exportLaporanExcel(filters) {
         </table>` : ''}
 
         <div class="rp-closing">
-          <div class="rp-sec">${secBPrefix}: السلوك وملاحظات المشرف والتوصيات</div>
+          <div class="rp-sec">${secBPrefix}: ملاحظات المشرف</div>
           <table class="rp-table">
             <tbody>
               ${d.closingRows.map(cr => `<tr><td style="width:170px"><b>${UI.esc(cr.arLabel)}</b></td><td${cr.multiline ? ' style="white-space:pre-line"' : ''}>${UI.esc(cr.val)}</td></tr>`).join('')}
@@ -2710,7 +2680,6 @@ function exportLaporanExcel(filters) {
     function openEditModal(info) {
       const s = info.s;
       const cur = info.saved;
-      const sikapOpts = ['Sangat Baik', 'Baik', 'Cukup', 'Perlu Bimbingan'];
       const session = Store.getSession();
       const isUstadzUser = !!(session && session.role === 'ustadz');
       const myUstadzId = session?.refId || '';
@@ -2727,7 +2696,7 @@ function exportLaporanExcel(filters) {
           ? { key: 'tahsin', label: 'Nilai Ujian Tahsin', data: info.ujianTahsin, canEdit: !isUstadzUser ? (allowUjianTahsin || hasSavedUjianTahsin) : (allowUjianTahsin && Store.canUstadzGradeUjian(myUstadzId, s.id, 'tahsin')) }
           : null,
         (Store.hasFeature('ziyadah') || Store.hasFeature('mutqin')) || (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi || info.ujianTahfidz.kesalahan))
-          ? { key: 'tahfidz', label: 'Nilai Ujian Tahfidz', data: info.ujianTahfidz, canEdit: !isUstadzUser || Store.canUstadzGradeUjian(myUstadzId, s.id, 'tahfidz') }
+          ? { key: 'tahfidz', label: 'Tahfidz', data: info.ujianTahfidz, canEdit: !isUstadzUser || Store.canUstadzGradeUjian(myUstadzId, s.id, 'tahfidz') }
           : null
       ].filter(Boolean);
       const ujianEditorHtml = ujianItems.length ? `
@@ -2739,7 +2708,6 @@ function exportLaporanExcel(filters) {
             return `<div class="clay-card pad-sm" style="background:var(--bg);margin-bottom:8px">
               <div class="row center" style="justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px">
                 <div style="font-weight:600;font-size:13px">${UI.esc(it.label)}</div>
-                ${d.pengujiNama ? `<span class="badge ${it.canEdit ? 'green' : 'gray'} sm">Penguji: ${UI.esc(d.pengujiNama)}${d.halaqahUjianNama ? ' · ' + UI.esc(d.halaqahUjianNama) : ''}</span>` : ''}
               </div>
               ${it.canEdit ? `<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
                 <div style="flex:2;min-width:170px">
@@ -2807,16 +2775,11 @@ function exportLaporanExcel(filters) {
         title: `Input Catatan & Nilai Raport — ${s.nama}`,
         sub: `${state.tahunAjaran} · Semester ${state.semester}`,
         bodyHTML: `
-          ${UI.field('Akhlaq & Kedisiplinan', `<select class="clay-select" id="rp-f-sikap">${UI.optionsFromList(sikapOpts.map(v => ({ v, l: v })), 'v', 'l', cur ? cur.sikap : 'Baik')}</select>`)}
           ${ujianEditorHtml}
           ${kajianEditorHtml}
           <div class="row">
             <div style="flex:1;min-width:220px">${UI.field('Catatan Ustadz / Pembimbing', `<textarea class="clay-textarea" id="rp-f-cat" rows="4" placeholder="Contoh: Hafalan lancar, pertahankan murojaah rutin di rumah.">${UI.esc(cur ? cur.catatan : info.catatan)}</textarea>`)}</div>
             <div style="flex:1;min-width:220px">${UI.field('Catatan Ustadz (Arab — Opsional)', `<textarea class="clay-textarea" id="rp-f-cat-arab" dir="rtl" rows="4" placeholder="ملاحظات المشرف باللغة العربية (اختياري)">${UI.esc(cur ? (cur.catatanArab || '') : '')}</textarea>`)}</div>
-          </div>
-          <div class="row">
-            <div style="flex:1;min-width:220px">${UI.field('Rekomendasi / Keterangan', `<input class="clay-input" id="rp-f-rek" value="${UI.esc(cur ? cur.rekomendasi : '')}" placeholder="Contoh: Lanjutkan ke juz berikutnya">`)}</div>
-            <div style="flex:1;min-width:220px">${UI.field('Rekomendasi (Arab — Opsional)', `<input class="clay-input" id="rp-f-rek-arab" dir="rtl" value="${UI.esc(cur ? (cur.rekomendasiArab || '') : '')}" placeholder="التوصيات باللغة العربية (اختياري)">`)}</div>
           </div>
           <div style="margin-top:8px">
             <label class="field-label">TTD Ustadz Pembimbing (opsional, menimpa TTD bawaan)</label>
@@ -2899,11 +2862,8 @@ function exportLaporanExcel(filters) {
               ustadzId: (session && session.refId) || (existing && existing.ustadzId) || '',
               tahunAjaran: state.tahunAjaran,
               semester: state.semester,
-              sikap: m.querySelector('#rp-f-sikap').value,
               catatan: m.querySelector('#rp-f-cat').value.trim(),
               catatanArab: (m.querySelector('#rp-f-cat-arab')?.value || '').trim(),
-              rekomendasi: m.querySelector('#rp-f-rek').value.trim(),
-              rekomendasiArab: (m.querySelector('#rp-f-rek-arab')?.value || '').trim(),
               nilaiKajian,
               nilaiUjian,
               ttdUstadz: _rpTtdUstadz,
@@ -2973,9 +2933,7 @@ function exportLaporanExcel(filters) {
             lines.push(`• ${ar.arName}: الحضور ${toArabicDigits(ar.att.Hadir)}، الاستئذان ${toArabicDigits(ar.att.Izin)}، المرض ${toArabicDigits(ar.att.Sakit)}، الغياب ${toArabicDigits(ar.att.Alfa)} (*${toArabicDigits(ar.att.persen + '%')}*)`);
           });
         }
-        lines.push('', `*الأخلاق والانضباط:* ${d.closingRows[0].val}`);
-        if (d.closingRows[1].val && d.closingRows[1].val !== '-') lines.push(`*ملاحظات المشرف:* ${d.closingRows[1].val}`);
-        if (d.closingRows[2].val && d.closingRows[2].val !== '-') lines.push(`*التوصيات:* ${d.closingRows[2].val}`);
+        if (d.closingRows[0].val && d.closingRows[0].val !== '-') lines.push('', `*ملاحظات المشرف:* ${d.closingRows[0].val}`);
         lines.push('', `جزاكم الله خيرًا.`);
         return lines.join('\n');
       }
@@ -3009,9 +2967,7 @@ function exportLaporanExcel(filters) {
             lines.push(`• ${ar.idName} (${ar.arName}): Hadir ${ar.att.Hadir}, Izin ${ar.att.Izin}, Sakit ${ar.att.Sakit}, Alfa ${ar.att.Alfa} (*${ar.att.persen}%*)`);
           });
         }
-        lines.push('', `*Akhlaq & Kedisiplinan (الأخلاق والانضباط):* ${biVal(d.closingRows[0].valId, d.closingRows[0].valAr)}`);
-        if (d.closingRows[1].valId !== '-' || d.closingRows[1].valAr) lines.push(`*Catatan Ustadz (ملاحظات المشرف):* ${biVal(d.closingRows[1].valId, d.closingRows[1].valAr, '\n')}`);
-        if (d.closingRows[2].valId !== '-' || d.closingRows[2].valAr) lines.push(`*Rekomendasi (التوصيات):* ${biVal(d.closingRows[2].valId, d.closingRows[2].valAr)}`);
+        if (d.closingRows[0].valId !== '-' || d.closingRows[0].valAr) lines.push('', `*Catatan Ustadz (ملاحظات المشرف):* ${biVal(d.closingRows[0].valId, d.closingRows[0].valAr, '\n')}`);
         lines.push('', `Jazakumullahu khairan / جزاكم الله خيرًا.`);
         return lines.join('\n');
       }
@@ -3057,12 +3013,12 @@ function exportLaporanExcel(filters) {
       if (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi || info.ujianTahfidz.kesalahan)) {
         const u = info.ujianTahfidz;
         const kesPart = u.kesalahan ? ` · Kesalahan: ${u.kesalahan}` : '';
-        lines.push(`• Nilai Ujian Tahfidz: ${u.materi || 'Ujian Akhir Tahfidz'}${kesPart} | Nilai: ${u.nilai || '-'} (${raportPredikat(u.nilai || 0)})`);
+        lines.push(`• Tahfidz: ${u.materi || 'Ujian Akhir Tahfidz'}${kesPart} | Nilai: ${u.nilai || '-'} (${raportPredikat(u.nilai || 0)})`);
       }
       if (Store.hasFeature('talim') && info.kajianItems.length) {
         info.kajianItems.forEach(k => {
           const title = /^kajian\b/i.test(k.mapel) ? k.mapel : `Kajian ${k.mapel}`;
-          lines.push(`• ${title}${k.kitab ? ' (' + k.kitab + ')' : ''}: ${k.capaian} | Nilai: ${k.nilai || '-'} (${raportPredikat(k.nilai)})`);
+          lines.push(`• ${title}: ${k.capaian} | Nilai: ${k.nilai || '-'} (${raportPredikat(k.nilai)})`);
         });
       }
       lines.push(`*Rata-rata Nilai Akhir: ${info.avgNilai || '-'} (${info.predikat})*`);
@@ -3074,9 +3030,7 @@ function exportLaporanExcel(filters) {
           lines.push(`• Kajian: Hadir ${info.talimAbsen.Hadir}, Izin ${info.talimAbsen.Izin}, Sakit ${info.talimAbsen.Sakit}, Alfa ${info.talimAbsen.Alfa} (*${info.talimAbsen.persen}%*)`);
         }
       }
-      lines.push('', `*Akhlaq & Kedisiplinan:* ${info.sikap}`);
-      if (info.catatan) lines.push(`*Catatan Ustadz:* ${info.catatan}`);
-      if (info.rekomendasi) lines.push(`*Rekomendasi:* ${info.rekomendasi}`);
+      if (info.catatan) lines.push('', `*Catatan Ustadz:* ${info.catatan}`);
       lines.push('', `Jazakumullahu khairan.`);
       return lines.join('\n');
     }
@@ -3224,20 +3178,20 @@ function exportLaporanExcel(filters) {
         if (info.ujianTahsin && (info.ujianTahsin.nilai || info.ujianTahsin.materi)) {
           const u = info.ujianTahsin;
           const cap = u.materi || (u.halaqahUjianNama ? `Ujian Akhir · ${u.halaqahUjianNama}` : 'Ujian Akhir Tahsin');
-          const sub = [u.pengujiNama ? `Penguji: ${u.pengujiNama}` : '', u.catatan || ''].filter(Boolean).join(' · ');
+          const sub = u.catatan || '';
           progRows.push(['Nilai Ujian Tahsin', sub ? `${cap}\n${sub}` : cap, String(u.nilai || '-'), raportPredikat(u.nilai || 0)]);
         }
         if (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi || info.ujianTahfidz.kesalahan)) {
           const u = info.ujianTahfidz;
           const cap = u.materi || (u.halaqahUjianNama ? `Ujian Akhir · ${u.halaqahUjianNama}` : 'Ujian Akhir Tahfidz');
-          const sub = [u.kesalahan ? `Kesalahan: ${u.kesalahan}` : '', u.pengujiNama ? `Penguji: ${u.pengujiNama}` : '', u.catatan || ''].filter(Boolean).join(' · ');
-          progRows.push(['Nilai Ujian Tahfidz', sub ? `${cap}\n${sub}` : cap, String(u.nilai || '-'), raportPredikat(u.nilai || 0)]);
+          const sub = [u.kesalahan ? `Kesalahan: ${u.kesalahan}` : '', u.catatan || ''].filter(Boolean).join(' · ');
+          progRows.push(['Tahfidz', sub ? `${cap}\n${sub}` : cap, String(u.nilai || '-'), raportPredikat(u.nilai || 0)]);
         }
         if (Store.hasFeature('talim')) {
           if (info.kajianItems.length) {
             info.kajianItems.forEach(k => {
               const title = /^kajian\b/i.test(k.mapel) ? k.mapel : `Kajian ${k.mapel}`;
-              progRows.push([title, k.kitab ? `${k.capaian}\nKitab: ${k.kitab}` : k.capaian, String(k.nilai || '-'), raportPredikat(k.nilai)]);
+              progRows.push([title, k.capaian, String(k.nilai || '-'), raportPredikat(k.nilai)]);
             });
           } else {
             progRows.push(['Kajian', 'Belum ada jurnal kajian pada periode ini', '-', '-']);
@@ -3263,11 +3217,9 @@ function exportLaporanExcel(filters) {
           return { pLines, cLines, n: r[2], pred: r[3], h };
         });
         const catLines = wrapCanvasLines(ctx0, info.catatan || '-', innerW - 265);
-        const rekLines = wrapCanvasLines(ctx0, info.rekomendasi || '-', innerW - 265);
         const totalProgH = calcProg.reduce((a, r) => a + r.h, 0);
         const attRowsCount = d.attRows.length;
         const hCatEst = Math.max(46, catLines.length * 24 + 18);
-        const hRekEst = Math.max(46, rekLines.length * 24 + 18);
         const colW = innerW / 3;
         const namaPimpinanEst = (cfg.namaPimpinan || '').trim() || '( ________________________ )';
         ctx0.font = `700 18px ${fontSans}`;
@@ -3277,7 +3229,7 @@ function exportLaporanExcel(filters) {
           wrapCanvasLines(ctx0, info.murobbiLabel || '( .............................. )', colW - 24).length,
           wrapCanvasLines(ctx0, namaPimpinanEst, colW - 24).length
         );
-        const contentH = 228 + totalMetaH + (totalProgH + 116) + (attRowsCount ? 82 + attRowsCount * 38 : 0) + (84 + hCatEst + hRekEst) + (180 + maxSignNameLines * 22 + 48);
+        const contentH = 228 + totalMetaH + (totalProgH + 116) + (attRowsCount ? 82 + attRowsCount * 38 : 0) + (84 + hCatEst) + (180 + maxSignNameLines * 22 + 48);
         const H = Math.max(raportPaperSpec(state.paper).canvasH, contentH);
 
         const canvas = document.createElement('canvas');
@@ -3389,22 +3341,14 @@ function exportLaporanExcel(filters) {
 
         y += 30;
         ctx.font = `700 20px ${fontSans}`;
-        ctx.fillText(`${d.attRows.length ? 'C' : 'B'}. Akhlaq, Catatan Pembimbing & Rekomendasi`, pad, y);
+        ctx.fillText(`${d.attRows.length ? 'C' : 'B'}. Catatan Pembimbing`, pad, y);
         y += 14;
         const wLabel = 245, wVal = innerW - wLabel;
-        drawCell(pad, y, wLabel, 40, true); ctx.fillText('Akhlaq & Kedisiplinan', pad + 10, y + 26);
-        drawCell(pad + wLabel, y, wVal, 40, false); ctx.fillText(info.sikap || '-', pad + wLabel + 10, y + 26);
-        y += 40;
         const hCat = Math.max(46, catLines.length * 24 + 18);
         drawCell(pad, y, wLabel, hCat, true); ctx.fillText('Catatan Ustadz', pad + 10, y + 26);
         drawCell(pad + wLabel, y, wVal, hCat, false);
         catLines.forEach((ln, i) => canvasText(ctx, ln, pad + wLabel + 10, y + 25 + i * 24, wVal - 20));
         y += hCat;
-        const hRek = Math.max(46, rekLines.length * 24 + 18);
-        drawCell(pad, y, wLabel, hRek, true); ctx.fillText('Rekomendasi', pad + 10, y + 26);
-        drawCell(pad + wLabel, y, wVal, hRek, false);
-        rekLines.forEach((ln, i) => canvasText(ctx, ln, pad + wLabel + 10, y + 25 + i * 24, wVal - 20));
-        y += hRek;
 
         y += 48;
         drawSignBlock(ctx, d.signs.map(sc => ({
@@ -3769,11 +3713,11 @@ function exportLaporanExcel(filters) {
         // Section C
         y += 28;
         ctx.font = `700 19px ${fontSans}`;
-        ctx.fillText(`${d.attRows.length ? 'C' : 'B'}. Akhlaq, Catatan Pembimbing & Rekomendasi`, pad, y);
+        ctx.fillText(`${d.attRows.length ? 'C' : 'B'}. Catatan Pembimbing`, pad, y);
         ctx.direction = 'rtl';
         ctx.textAlign = 'right';
         ctx.font = `700 19px ${fontAr}`;
-        ctx.fillText('السلوك وملاحظات المشرف والتوصيات', W - pad, y);
+        ctx.fillText('ملاحظات المشرف', W - pad, y);
         ctx.direction = 'ltr';
         ctx.textAlign = 'left';
         y += 14;
@@ -3975,7 +3919,7 @@ function exportLaporanExcel(filters) {
       y += 30;
       ctx.textAlign = 'right';
       ctx.font = `700 22px ${fontAr}`;
-      ctx.fillText(`${d.attRows.length ? 'ثالثًا' : 'ثانيًا'}: السلوك وملاحظات المشرف والتوصيات`, W - pad, y);
+      ctx.fillText(`${d.attRows.length ? 'ثالثًا' : 'ثانيًا'}: ملاحظات المشرف`, W - pad, y);
       y += 14;
       calcClosing.forEach(item => {
         drawCellRtl(W - pad - wLabel, y, wLabel, item.h, true);
@@ -4259,7 +4203,7 @@ function exportLaporanExcel(filters) {
         if (info.ziyadahList.length || info.totalH) badges.push(`<span class="badge green sm">Hafalan ${info.totalH ? info.totalH.pages + ' hlm' : info.ziyadahList.length + 'x'}</span>`);
         if (info.mutqinList.length) badges.push(`<span class="badge warn sm">Mutqin ${info.mutqinList.length}x</span>`);
         if (info.ujianTahsin && info.ujianTahsin.nilai) badges.push(`<span class="badge blue sm">Ujian Tahsin ${info.ujianTahsin.nilai}</span>`);
-        if (info.ujianTahfidz && info.ujianTahfidz.nilai) badges.push(`<span class="badge green sm">Ujian Tahfidz ${info.ujianTahfidz.nilai}</span>`);
+        if (info.ujianTahfidz && info.ujianTahfidz.nilai) badges.push(`<span class="badge green sm">Tahfidz ${info.ujianTahfidz.nilai}</span>`);
         if (info.kehadiran) badges.push(`<span class="badge gray sm">Hadir ${info.kehadiran.persen}%</span>`);
         return `<tr>
           <td class="center">${idx + 1}</td>
@@ -4267,7 +4211,7 @@ function exportLaporanExcel(filters) {
           <td>${UI.esc(Store.halaqahSummaryForSantri(info.s) || '-')}</td>
           <td><div class="row" style="gap:4px;flex-wrap:wrap">${badges.join('') || '<span class="muted">-</span>'}</div></td>
           <td class="center">${info.avgNilai ? `<b>${info.avgNilai}</b><div class="muted" style="font-size:11px">${UI.esc(info.predikat)}</div>` : '-'}</td>
-          <td>${info.saved ? `<span class="badge green sm">${UI.esc(info.saved.sikap || 'Terisi')}</span><div class="muted" style="font-size:11px;margin-top:2px">${UI.esc((info.saved.catatan || '').slice(0, 45))}${(info.saved.catatan || '').length > 45 ? '…' : ''}</div>` : '<span class="badge gray sm">Belum diisi</span>'}</td>
+          <td>${info.saved ? `<span class="badge green sm">Terisi</span><div class="muted" style="font-size:11px;margin-top:2px">${UI.esc((info.saved.catatan || '').slice(0, 45))}${(info.saved.catatan || '').length > 45 ? '…' : ''}</div>` : '<span class="badge gray sm">Belum diisi</span>'}</td>
           <td>
             <div class="row" style="gap:6px;flex-wrap:wrap">
               ${canEdit ? `<button class="clay-btn sm secondary" type="button" data-rp-edit="${info.s.id}">Input / Edit</button>` : ''}
@@ -4772,7 +4716,7 @@ function exportLaporanExcel(filters) {
           <div class="row center" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
             <div>
               <div class="section-title" style="margin:0">Input Nilai Ujian Tahsin &amp; Tahfidz</div>
-              <div class="muted" style="font-size:12px;margin-top:2px">Nilai yang disimpan otomatis masuk ke <b>Raport Santri</b> sebagai <b>Nilai Ujian Tahsin</b> / <b>Nilai Ujian Tahfidz</b>.</div>
+              <div class="muted" style="font-size:12px;margin-top:2px">Nilai yang disimpan otomatis masuk ke <b>Raport Santri</b> sebagai <b>Nilai Ujian Tahsin</b> / <b>Tahfidz</b>.</div>
             </div>
             <span class="badge ${mode === 'khusus' ? 'purple' : 'green'}">${mode === 'khusus' ? 'Mode: Halaqah Ujian Khusus' : 'Mode: Sesuai Halaqah Reguler'}</span>
           </div>
