@@ -139,6 +139,7 @@ const Admin = (() => {
         { view: 'admin_laporan_murojaah', feature: 'murojaah', label: 'Laporan Murojaah', icon: Shared.icon('award'), active: active === 'admin_laporan_murojaah' },
         { view: 'admin_ujian', feature: 'raport', label: 'Nilai Ujian', icon: Shared.icon('award'), active: active === 'admin_ujian' },
         { view: 'admin_raport', feature: 'raport', label: 'Raport Santri', icon: Shared.icon('award'), active: active === 'admin_raport' },
+        { view: 'admin_monitoring', feature: 'raport', label: 'Monitoring Pengisian', icon: Shared.icon('presensi'), active: active === 'admin_monitoring' },
         { view: 'admin_riwayat', label: 'Riwayat Setoran', icon: Shared.icon('riwayat'), active: active === 'admin_riwayat' },
         { group: 'Lainnya' },
         { view: 'quran', feature: 'quran', label: 'Al-Qur\'an', icon: Shared.icon('quran'), active: active === 'quran' },
@@ -166,6 +167,7 @@ const Admin = (() => {
       { view: 'admin_laporan', feature: 'laporanPdf', label: 'Laporan Capaian', icon: Shared.icon('laporan'), active: active === 'admin_laporan' },
       { view: 'admin_laporan_murojaah', feature: 'murojaah', label: 'Laporan Murojaah', icon: Shared.icon('award'), active: active === 'admin_laporan_murojaah' },
       { view: 'admin_raport', feature: 'raport', label: 'Raport Santri', icon: Shared.icon('award'), active: active === 'admin_raport' },
+      { view: 'admin_monitoring', feature: 'raport', label: 'Monitoring Pengisian', icon: Shared.icon('presensi'), active: active === 'admin_monitoring' },
       { view: 'admin_riwayat', label: 'Riwayat Setoran', icon: Shared.icon('riwayat'), active: active === 'admin_riwayat' },
       { group: 'Pengaturan & Lainnya' },
       { view: 'quran', feature: 'quran', label: 'Al-Qur\'an Digital', icon: Shared.icon('quran'), active: active === 'quran' },
@@ -2767,6 +2769,199 @@ const Admin = (() => {
       initialTab: opts?.initialTab || 'nilai',
       initialHalaqahId: opts?.halaqahId || ''
     });
+  }
+
+  /* ---------------- Monitoring Pengisian Nilai & Capaian ----------------
+     Checklist per kelas: admin langsung melihat mana nilai, capaian
+     Indonesia, dan capaian Arab yang sudah diisi untuk tiap mapel kajian
+     (serta nilai ujian). Satu sel: ✓ bila seluruh santri kelas terisi,
+     n/m bila sebagian, – bila belum. */
+  function monitoring() {
+    Shared.shell('admin', nav('admin_monitoring'), '');
+    Shared.setHeader('Monitoring Pengisian', 'Checklist kelengkapan nilai & capaian per kelas');
+    const db = Store.get();
+    const cfg = db.settings || {};
+    const taList = (Array.isArray(cfg.tahunAjaranList) && cfg.tahunAjaranList.length) ? cfg.tahunAjaranList : [cfg.tahunAjaran || '2025/2026'];
+    const semList = (Array.isArray(cfg.semesterList) && cfg.semesterList.length) ? cfg.semesterList : [cfg.semester || 'Ganjil'];
+    const state = {
+      ta: taList.includes(cfg.tahunAjaran) ? cfg.tahunAjaran : taList[0],
+      sem: semList.includes(cfg.semester) ? cfg.semester : semList[0],
+      onlyIncomplete: false
+    };
+    const container = document.getElementById('view-content');
+
+    const cell = (done, total, missing) => {
+      if (!total) return '<span class="muted">–</span>';
+      const tip = (missing && missing.length) ? ` title="Belum: ${UI.esc(missing.join(', '))}"` : '';
+      if (done >= total) return `<span${tip} style="color:#16a34a;font-weight:700;font-size:15px">✓</span>`;
+      if (done > 0) return `<span${tip} style="color:#d97706;font-weight:600">${done}/${total}</span>`;
+      return `<span${tip} class="muted">–</span>`;
+    };
+
+    const rowHtml = (labelHtml, hasil) => `<tr>
+      <td>${labelHtml}</td>
+      <td class="center">${cell(hasil.nilai, hasil.total, hasil.missingNilai)}</td>
+      <td class="center">${cell(hasil.cap, hasil.total, hasil.missingCap)}</td>
+      <td class="center">${cell(hasil.capAr, hasil.total, hasil.missingCapAr)}</td>
+    </tr>`;
+
+    // Hitung satu baris checklist dari daftar santri + pengambil nilai per
+    // santri: { nilai, capaian, capaianArab } (boleh null bila belum ada).
+    const tallyRow = (list, pick) => {
+      const hasil = { total: list.length, nilai: 0, cap: 0, capAr: 0, missingNilai: [], missingCap: [], missingCapAr: [] };
+      list.forEach(s => {
+        const v = pick(s) || {};
+        if (Number(v.nilai) > 0) hasil.nilai++; else hasil.missingNilai.push(s.nama);
+        if (String(v.capaian || '').trim()) hasil.cap++; else hasil.missingCap.push(s.nama);
+        if (String(v.capaianArab || '').trim()) hasil.capAr++; else hasil.missingCapAr.push(s.nama);
+      });
+      return hasil;
+    };
+
+    function render() {
+      const santriAktif = (db.santri || []).filter(s => s && s.status !== 'Nonaktif');
+      const classes = new Map();
+      santriAktif.forEach(s => {
+        const key = Store.talimClassKey(Store.tingkatForSantri(s), Store.kelasForSantri(s));
+        if (!classes.has(key)) classes.set(key, []);
+        classes.get(key).push(s);
+      });
+
+      // Mapel per kelas mengikuti penugasan mengajar ustadz. Bila belum ada
+      // penugasan sama sekali, semua mapel ditampilkan.
+      const hasAnyAssignment = (db.ustadz || []).some(u => Store.talimAssignmentsForUstadz(u).some(a => a.kelasKeys.length));
+      const mapelForClass = classKey => {
+        if (!hasAnyAssignment) return Store.talimMapel();
+        const assigned = new Set();
+        (db.ustadz || []).forEach(u => Store.talimAssignmentsForUstadz(u).forEach(a => {
+          if (!a.kelasKeys.length || a.kelasKeys.includes(classKey)) assigned.add(a.mapel.id);
+        }));
+        return Store.talimMapel().filter(m => assigned.has(m.id));
+      };
+
+      // Jurnal materi kajian per kelas+mapel: capaian otomatis tersedia darinya.
+      const jurnalKeys = new Set();
+      (db.jurnalTalim || []).forEach(j => {
+        if (!j) return;
+        const keys = Array.isArray(j.kelasKeys) && j.kelasKeys.length
+          ? j.kelasKeys
+          : ((j.tingkat || j.kelas) ? [Store.talimClassKey(j.tingkat, j.kelas)] : []);
+        keys.forEach(k => jurnalKeys.add(k + '|' + (j.mapelId || '')));
+      });
+
+      const tingkatOrder = Store.tingkatOptions();
+      const classKeys = [...classes.keys()].sort((a, b) => {
+        const A = Store.talimClassFromKey(a);
+        const B = Store.talimClassFromKey(b);
+        const ia = tingkatOrder.indexOf(A.tingkat);
+        const ib = tingkatOrder.indexOf(B.tingkat);
+        const oa = ia === -1 ? 999 : ia;
+        const ob = ib === -1 ? 999 : ib;
+        if (oa !== ob) return oa - ob;
+        return String(A.kelas).localeCompare(String(B.kelas), 'id', { numeric: true });
+      });
+
+      const cards = classKeys.map(classKey => {
+        const santri = classes.get(classKey).slice().sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+        const rpBySantri = new Map(santri.map(s => [s.id, Store.raportFor(s.id, state.ta, state.sem)]));
+        const ujBySantri = new Map(santri.map(s => [s.id, Store.ujianNilaiFor(s.id, state.ta, state.sem)]));
+        let totalSel = 0, doneSel = 0;
+        const countSel = hasil => {
+          if (!hasil.total) return;
+          totalSel += 3;
+          if (hasil.nilai >= hasil.total) doneSel++;
+          if (hasil.cap >= hasil.total) doneSel++;
+          if (hasil.capAr >= hasil.total) doneSel++;
+        };
+
+        const mapelRows = mapelForClass(classKey).map(m => {
+          const adaJurnal = jurnalKeys.has(classKey + '|' + m.id);
+          const hasil = tallyRow(santri, s => {
+            const rp = rpBySantri.get(s.id);
+            const e = rp && rp.nilaiKajian ? rp.nilaiKajian[m.id] : null;
+            const obj = (e && typeof e === 'object') ? e : { nilai: e };
+            return {
+              nilai: obj.nilai,
+              capaian: String(obj.capaian || '').trim() || (adaJurnal ? 'auto' : ''),
+              capaianArab: String(obj.capaianArab || '').trim() || (adaJurnal ? 'auto' : '')
+            };
+          });
+          countSel(hasil);
+          return rowHtml(
+            `<b>${UI.esc(m.nama)}</b>${m.namaArab ? `<div class="muted" dir="rtl" style="font-size:12px">${UI.esc(m.namaArab)}</div>` : ''}`,
+            hasil
+          );
+        }).join('');
+
+        const ujianRow = (labelId, labelAr, list, pick) => {
+          if (!list.length) return '';
+          // Baris ujian hanya relevan tampil bila ada santri yang sudah punya isian.
+          const entries = list.map(s => pick(ujBySantri.get(s.id)));
+          const anyFilled = entries.some(u => u && (Number(u.nilai) > 0 || String(u.materi || '').trim() || String(u.materiArab || '').trim()));
+          if (!anyFilled) return '';
+          const hasil = tallyRow(list, s => {
+            const u = pick(ujBySantri.get(s.id));
+            return u ? { nilai: u.nilai, capaian: u.materi, capaianArab: u.materiArab } : null;
+          });
+          countSel(hasil);
+          return rowHtml(`<b>${labelId}</b><div class="muted" dir="rtl" style="font-size:12px">${labelAr}</div>`, hasil);
+        };
+        const tahsinSantri = santri.filter(s => Store.santriCanHaveUjianTahsin(s));
+        const ujianRows = ujianRow('Ujian Tahsin', 'اختبار التحسين', tahsinSantri, u => u && u.tahsin)
+          + ujianRow('Ujian Tahfidz', 'اختبار التحفيظ', santri, u => u && u.tahfidz);
+
+        const allDone = totalSel > 0 && doneSel >= totalSel;
+        if (state.onlyIncomplete && allDone) return '';
+        return `<div class="clay-card mb">
+          <div class="row center" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <div class="section-title" style="margin:0">${UI.esc(Store.talimClassLabel(classKey))}</div>
+            <div class="row center" style="gap:8px">
+              <span class="badge blue" style="font-size:11px">${santri.length} santri</span>
+              <span class="badge ${allDone ? 'green' : 'cream'}" style="font-size:11px">${doneSel}/${totalSel} terisi</span>
+            </div>
+          </div>
+          <div class="table-wrap"><table class="clay-table">
+            <thead><tr>
+              <th>Mapel</th>
+              <th class="center" style="width:88px">Nilai<div dir="rtl" style="font-weight:400;font-size:11px">الدرجة</div></th>
+              <th class="center" style="width:88px">Capaian<div dir="rtl" style="font-weight:400;font-size:11px">الإنجاز</div></th>
+              <th class="center" style="width:88px">Capaian Arab<div dir="rtl" style="font-weight:400;font-size:11px">الإنجاز العربي</div></th>
+            </tr></thead>
+            <tbody>${mapelRows || '<tr><td colspan="4" class="muted">Belum ada mapel kajian.</td></tr>'}${ujianRows}</tbody>
+          </table></div>
+        </div>`;
+      }).join('');
+
+      const cardsHtml = cards || `<div class="clay-card"><div class="empty">${
+        !classKeys.length ? 'Belum ada santri aktif.'
+          : (state.onlyIncomplete ? 'Semua kelas sudah lengkap pada periode ini.' : 'Tidak ada data.')
+      }</div></div>`;
+
+      container.innerHTML = `
+        <div class="clay-card mb">
+          <div class="row">
+            <div style="flex:1;min-width:150px">${UI.field('Tahun Ajaran', `<select class="clay-select" id="mon-ta">${UI.optionsFromList(taList.map(v => ({ v, l: v })), 'v', 'l', state.ta)}</select>`)}</div>
+            <div style="flex:1;min-width:150px">${UI.field('Semester', `<select class="clay-select" id="mon-sem">${UI.optionsFromList(semList.map(v => ({ v, l: v })), 'v', 'l', state.sem)}</select>`)}</div>
+            <label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none;padding-top:18px">
+              <input type="checkbox" id="mon-only-incomplete" ${state.onlyIncomplete ? 'checked' : ''}>
+              <span>Hanya kelas yang belum lengkap</span>
+            </label>
+          </div>
+          <div class="muted" style="font-size:12px;margin-top:8px">
+            ✓ = semua santri kelas sudah terisi · n/m = baru sebagian · – = belum ada.
+            Capaian dihitung terisi bila tersimpan di raport atau tersedia otomatis dari jurnal materi kajian.
+          </div>
+        </div>
+        ${cardsHtml}`;
+
+      [['#mon-ta', 'ta'], ['#mon-sem', 'sem'], ['#mon-only-incomplete', 'onlyIncomplete']].forEach(([sel, key]) => {
+        const el = container.querySelector(sel);
+        if (!el) return;
+        el.onchange = () => { state[key] = el.type === 'checkbox' ? el.checked : el.value; render(); };
+      });
+    }
+
+    render();
   }
 
   /* ---------------- Rekap Kehadiran ----------------
@@ -6254,5 +6449,5 @@ const Admin = (() => {
     renderSpp();
   }
 
-  return { nav, dashboard, liveMonitor, santri, ustadz, halaqah, master, absensiUstadz, riwayat, laporan, laporanMurojaah, raport, ujian, rekapKehadiran, rekapSetoran, notif, talim, adminLibur, spp, settings, superuserPanel, importSantriDialog };
+  return { nav, dashboard, liveMonitor, santri, ustadz, halaqah, master, absensiUstadz, riwayat, laporan, laporanMurojaah, raport, monitoring, ujian, rekapKehadiran, rekapSetoran, notif, talim, adminLibur, spp, settings, superuserPanel, importSantriDialog };
 })();

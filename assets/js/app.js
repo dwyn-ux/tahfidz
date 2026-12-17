@@ -15,6 +15,7 @@ const App = (() => {
     admin_laporan: () => Admin.laporan(),
     admin_laporan_murojaah: () => Admin.laporanMurojaah(),
     admin_raport: (opts) => Admin.raport(opts),
+    admin_monitoring: () => Admin.monitoring(),
     admin_ujian: (opts) => Admin.ujian(opts),
     admin_rekap_kehadiran: () => Admin.rekapKehadiran(),
     admin_rekap_setoran: () => Admin.rekapSetoran(),
@@ -68,6 +69,7 @@ const App = (() => {
     admin_laporan: 'laporanPdf',
     admin_laporan_murojaah: 'murojaah',
     admin_raport: 'raport',
+    admin_monitoring: 'raport',
     admin_ujian: 'raport',
     admin_notif: 'notifikasi',
     ustadz_absensi: 'presensi',
@@ -137,7 +139,7 @@ const App = (() => {
     if (role === 'admin') return view.startsWith('admin_');
     if (role === 'pengawas') {
       if (!Store.hasFeature('liveMonitor')) return false;
-      return ['admin_live_monitor', 'admin_dashboard', 'admin_rekap_kehadiran', 'admin_rekap_setoran', 'admin_absensi_ustadz', 'admin_riwayat', 'admin_laporan', 'admin_laporan_murojaah', 'admin_libur', 'admin_notif'].includes(view);
+      return ['admin_live_monitor', 'admin_dashboard', 'admin_rekap_kehadiran', 'admin_rekap_setoran', 'admin_absensi_ustadz', 'admin_riwayat', 'admin_laporan', 'admin_laporan_murojaah', 'admin_monitoring', 'admin_libur', 'admin_notif'].includes(view);
     }
     if (role === 'wali' && !Store.hasFeature('portalWali')) return false;
     return view.startsWith(role + '_');

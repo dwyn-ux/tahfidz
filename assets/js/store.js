@@ -218,14 +218,19 @@ const Store = (() => {
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    // WAF hosting kadang membalas halaman verifikasi (HTML) alih-alih JSON.
+    // fetch tidak menjalankan script verifikasinya, jadi beri petunjuk jelas.
+    const htmlLike = !data && /^\s*<(?:!doctype\s+html|html)/i.test(text);
+    const wafMsg = 'Server membalas halaman verifikasi keamanan hosting, bukan JSON. '
+      + 'Buka ' + location.origin + '/api/index.php di tab browser sampai verifikasi selesai, lalu coba lagi.';
     if (!res.ok) {
-      const msg = (data && data.error) ? data.error : ('HTTP ' + res.status + (text ? ' — ' + text.slice(0, 150) : ''));
+      const msg = (data && data.error) ? data.error : (htmlLike ? wafMsg : ('HTTP ' + res.status + (text ? ' — ' + text.slice(0, 150) : '')));
       const err = new Error(msg);
       err.status = res.status;
       throw err;
     }
     if (!data) {
-      throw new Error('Respons server tidak valid (bukan JSON): ' + (text.slice(0, 150) || '(kosong)'));
+      throw new Error(htmlLike ? wafMsg : ('Respons server tidak valid (bukan JSON): ' + (text.slice(0, 150) || '(kosong)')));
     }
     return data;
   }
