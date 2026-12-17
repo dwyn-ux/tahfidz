@@ -1,0 +1,32 @@
+# Tahfidzku — Root Apache Production Rules (Shared Hosting Friendly)
+
+# Disable directory listing
+Options -Indexes
+
+# Block sensitive dotfiles, databases, backups, and shell scripts
+<IfModule mod_authz_core.c>
+    <FilesMatch "^\.">
+        Require all denied
+    </FilesMatch>
+    <FilesMatch "\.(sqlite|sqlite3|db|sql|log|sh|env)$">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_access_compat.c>
+    <FilesMatch "^\.">
+        Order allow,deny
+        Deny from all
+    </FilesMatch>
+    <FilesMatch "\.(sqlite|sqlite3|db|sql|log|sh|env)$">
+        Order allow,deny
+        Deny from all
+    </FilesMatch>
+</IfModule>
+
+# Clean URLs for Promo & Request Fitur pages
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^promo/?$ promo.php [L,QSA]
+    RewriteRule ^request-fitur/?$ request-fitur.php [L,QSA]
+</IfModule>
