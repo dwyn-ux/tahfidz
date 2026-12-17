@@ -3732,8 +3732,8 @@ const Admin = (() => {
     document.getElementById('talim-mapel-list').innerHTML = mapelRows || '<tr><td colspan="4"><div class="empty">Belum ada mapel.</div></td></tr>';
 
     const assignmentRows = ustadz.flatMap(u => Store.talimAssignmentsForUstadz(u).map(item => `<tr>
-      <td>${UI.esc(u.nama)}</td><td>${UI.esc(item.mapel.nama)}</td><td>${UI.esc(item.kelasKeys.map(Store.talimClassLabel).join(', ') || '-')}</td>
-      <td><button class="clay-btn sm danger" type="button" data-remove-talim-ustadz="${UI.esc(u.id)}" data-remove-talim-mapel="${UI.esc(item.mapel.id)}">Hapus</button></td>
+      <td>${UI.esc(u.nama)}</td><td>${UI.esc(item.mapel.nama)}</td><td>${item.kelasKeys.length ? item.kelasKeys.map(key => `<span class="badge gray" style="display:inline-flex;align-items:center;gap:4px;margin:1px 2px">${UI.esc(Store.talimClassLabel(key))}<button type="button" class="clay-btn sm ghost" style="padding:0 4px;color:#dc2626" title="Hapus kelas ini saja dari penugasan" data-remove-talim-one="${UI.esc(u.id)}|${UI.esc(item.mapel.id)}|${UI.esc(key)}">✕</button></span>`).join('') : '-'}</td>
+      <td><div class="row" style="gap:6px"><button class="clay-btn sm ghost" type="button" data-edit-talim-ustadz="${UI.esc(u.id)}" data-edit-talim-mapel="${UI.esc(item.mapel.id)}">Edit</button><button class="clay-btn sm danger" type="button" data-remove-talim-ustadz="${UI.esc(u.id)}" data-remove-talim-mapel="${UI.esc(item.mapel.id)}">Hapus</button></div></td>
     </tr>`)).join('');
     document.getElementById('talim-assignment-list').innerHTML = assignmentRows || '<tr><td colspan="4"><div class="empty">Belum ada penugasan Ta’lim.</div></td></tr>';
 
@@ -3784,6 +3784,28 @@ const Admin = (() => {
         Store.save();
         renderTalimSettings({ ustadzId, mapelId });
         UI.toast('Penugasan dihapus', 'success');
+      });
+    });
+
+    document.querySelectorAll('[data-edit-talim-ustadz]').forEach(button => button.onclick = () => {
+      renderTalimSettings({ ustadzId: button.dataset.editTalimUstadz, mapelId: button.dataset.editTalimMapel });
+      document.getElementById('talim-ustadz')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      UI.toast('Penugasan dimuat ke form di atas — ubah centang kelasnya lalu Simpan Penugasan', 'info');
+    });
+
+    document.querySelectorAll('[data-remove-talim-one]').forEach(button => button.onclick = () => {
+      const [ustadzId, mapelId, ...restKey] = button.dataset.removeTalimOne.split('|');
+      const kelasKey = restKey.join('|');
+      const teacher = Store.findUstadz(ustadzId);
+      const mapelName = Store.findTalimMapel(mapelId)?.nama || 'mapel ini';
+      UI.confirmDialog('Hapus Kelas dari Penugasan', `Hapus kelas ${Store.talimClassLabel(kelasKey)} dari penugasan ${mapelName} untuk ${teacher?.nama || 'ustadz ini'} saja? Kelas lainnya tetap.`, () => {
+        if (!teacher) return;
+        teacher.talimMengajar = (teacher.talimMengajar || [])
+          .map(item => item.mapelId === mapelId ? { ...item, kelasKeys: (item.kelasKeys || []).filter(k => k !== kelasKey) } : item)
+          .filter(item => (item.kelasKeys || []).length);
+        Store.save();
+        renderTalimSettings({ ustadzId, mapelId });
+        UI.toast('Kelas dihapus dari penugasan', 'success');
       });
     });
   };
@@ -4389,7 +4411,7 @@ const Admin = (() => {
               <td>${santris} santri</td>
               <td>${talim ? '<span class="badge green">Dipakai</span>' : '<span class="muted">-</span>'}</td>
               <td>${murobbiSelect(k, murobbiId)}</td>
-              <td><button class="clay-btn sm danger" type="button" data-kt-del-kelas="${UI.esc(k)}">Hapus</button></td>
+              <td><div class="row" style="gap:6px"><button class="clay-btn sm ghost" type="button" data-kt-edit-murobbi="${UI.esc(k)}">Edit Murobbi</button>${murobbiId ? `<button class="clay-btn sm danger" type="button" data-kt-del-murobbi="${UI.esc(k)}">Hapus Murobbi</button>` : ''}<button class="clay-btn sm danger" type="button" data-kt-del-kelas="${UI.esc(k)}">Hapus Kelas</button></div></td>
             </tr>`;
           }).join('')
         : `<tr><td colspan="5"><div class="empty">Belum ada kelas di tingkat ini.</div></td></tr>`;
@@ -4434,6 +4456,47 @@ const Admin = (() => {
         const hasil = Store.simpanMurobbiKelas(ktTingkatAktif, selectEl.dataset.ktMurobbi, selectEl.value);
         if (!hasil.ok) { UI.toast(hasil.msg, 'error'); renderKelasTingkat(); return; }
         UI.toast(selectEl.value ? 'Murobbi ditetapkan' : 'Penugasan murobbi dihapus', 'success');
+      });
+      const openMurobbiModal = kelas => {
+        const currentId = (Store.murobbiKelasMap()[Store.talimClassKey(ktTingkatAktif, kelas)] || '');
+        const currentName = currentId ? (Store.findUstadz(currentId)?.nama || '-') : 'Belum ditugaskan';
+        const m = UI.openModal({
+          title: `Edit Murobbi — Kelas ${kelas} (${ktTingkatAktif})`,
+          bodyHTML: `
+            ${UI.field('Murobbi / Wali Kelas', `<select class="clay-select" id="m-murobbi-ustadz"><option value="">Belum ditugaskan</option>${UI.optionsFromList(ustadzOpts.map(u => ({ v: u.id, l: u.nama })), 'v', 'l', currentId)}</select>`)}
+            <div class="muted" style="font-size:12px;margin-top:6px">Saat ini: <b>${UI.esc(currentName)}</b></div>
+            <div class="row mt"><button class="clay-btn sm danger" type="button" id="m-murobbi-del">Hapus penugasan kelas ini saja</button></div>`,
+          actions: [
+            { label: 'Batal', cls: 'ghost', onClick: (modal, close) => close() },
+            { label: 'Simpan Perubahan', cls: 'primary', onClick: (modal, close) => {
+                const val = modal.querySelector('#m-murobbi-ustadz').value;
+                const hasil = Store.simpanMurobbiKelas(ktTingkatAktif, kelas, val);
+                if (!hasil.ok) { UI.toast(hasil.msg, 'error'); return; }
+                UI.toast(val ? 'Murobbi diperbarui' : 'Penugasan murobbi dihapus', 'success');
+                close();
+                renderKelasTingkat();
+              } }
+          ]
+        });
+        const delBtn = m.modal.querySelector('#m-murobbi-del');
+        if (delBtn) delBtn.onclick = () => {
+          UI.confirmDialog('Hapus Penugasan Murobbi', `Hapus penugasan murobbi Kelas ${kelas} (${ktTingkatAktif}) saja? Kelas lain tidak berubah.`, () => {
+            Store.hapusMurobbiKelas(ktTingkatAktif, kelas);
+            m.close();
+            renderKelasTingkat();
+            UI.toast('Penugasan murobbi kelas ini dihapus', 'success');
+          });
+        };
+      };
+      document.querySelectorAll('[data-kt-edit-murobbi]').forEach(button => button.onclick = () => openMurobbiModal(button.dataset.ktEditMurobbi));
+      document.querySelectorAll('[data-kt-del-murobbi]').forEach(button => button.onclick = () => {
+        const kelas = button.dataset.ktDelMurobbi;
+        const current = Store.murobbiUntukKelas(ktTingkatAktif, kelas);
+        UI.confirmDialog('Hapus Penugasan Murobbi', `Hapus penugasan murobbi${current ? ' ' + current.nama : ''} dari Kelas ${kelas} (${ktTingkatAktif}) saja? Kelas lain tidak berubah.`, () => {
+          Store.hapusMurobbiKelas(ktTingkatAktif, kelas);
+          renderKelasTingkat();
+          UI.toast('Penugasan murobbi kelas ini dihapus', 'success');
+        });
       });
     }
     document.getElementById('kt-add-tingkat').onclick = () => {
