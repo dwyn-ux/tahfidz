@@ -177,8 +177,8 @@ const Store = (() => {
       settings: {
         namaLembaga: 'Rumah Tahfidz Al-Hikmah', namaLembagaArab: '', alamat: 'Jl. Pendidikan No. 10, Jakarta', alamatArab: '',
         kota: '', kotaArab: '', jabatanPimpinan: 'Mudir / Kepala Lembaga', jabatanPimpinanArab: '', namaPimpinan: '', namaPimpinanArab: '', raportModel: 'model1', raportPaper: 'A4', raportMargin: { top: 10, right: 10, bottom: 10, left: 10 },
-        laporanSertakanKehadiran: true, laporanSertakanJumlahSetoran: true, laporanSertakanJumlahKajian: true,
-        raportSertakanKehadiran: true, raportSertakanJumlahSetoran: true, raportSertakanJumlahKajian: true,
+        laporanSertakanKehadiran: true,
+        raportSertakanKehadiran: true,
         ujianMode: 'halaqah', halaqahUjian: [],
         tahunAjaran: '2025/2026', semester: 'Ganjil',
         standarPenilaian: 'A (90-100), B (80-89), C (70-79), D (<70)',
@@ -870,6 +870,7 @@ const Store = (() => {
       settings.talimMapel.push({
         id: mapelId,
         nama: (journal && journal.mapel) ? String(journal.mapel) : fallbackName,
+        namaArab: (journal && journal.mapelArab) ? String(journal.mapelArab) : '',
         kitabNama: (journal && journal.judulKitab) ? String(journal.judulKitab) : '',
         kitabUrl: '',
         kitabSize: 0
@@ -899,6 +900,7 @@ const Store = (() => {
       .map(item => ({
         id: item.id,
         nama: String(item.nama),
+        namaArab: item.namaArab ? String(item.namaArab) : '',
         kitabNama: item.kitabNama ? String(item.kitabNama) : '',
         kitabUrl: item.kitabUrl ? String(item.kitabUrl) : '',
         kitabSize: Number(item.kitabSize) || 0
@@ -952,11 +954,7 @@ const Store = (() => {
     settings.raportMargin = { top: normMm(rawRm.top), right: normMm(rawRm.right), bottom: normMm(rawRm.bottom), left: normMm(rawRm.left) };
     const normBool = (val, def = true) => (val === undefined || val === null ? def : (val === true || val === 1 || val === '1' || val === 'true'));
     settings.laporanSertakanKehadiran = normBool(settings.laporanSertakanKehadiran, true);
-    settings.laporanSertakanJumlahSetoran = normBool(settings.laporanSertakanJumlahSetoran, true);
-    settings.laporanSertakanJumlahKajian = normBool(settings.laporanSertakanJumlahKajian, true);
     settings.raportSertakanKehadiran = normBool(settings.raportSertakanKehadiran, true);
-    settings.raportSertakanJumlahSetoran = normBool(settings.raportSertakanJumlahSetoran, true);
-    settings.raportSertakanJumlahKajian = normBool(settings.raportSertakanJumlahKajian, true);
     settings.ujianMode = settings.ujianMode === 'khusus' ? 'khusus' : 'halaqah';
     settings.halaqahUjian = normalizeHalaqahUjian(settings.halaqahUjian);
     return settings;
@@ -2100,7 +2098,7 @@ const Store = (() => {
   }
 
   // Materi dicapai dihitung dari jurnal pada periode terkait: bab pertama
-  // sampai bab terakhir, jumlah pertemuan, dan rentang halaman. Jurnal
+  // sampai bab terakhir dan rentang halaman. Jurnal
   // bersifat per kelas/mapel, jadi hasilnya sama untuk santri sekelas.
   // Teks hasil generate ini adalah default; guru tetap bisa menimpanya
   // lewat field manual (capaianSource: 'manual') tanpa diubah diam-diam.
@@ -2118,12 +2116,10 @@ const Store = (() => {
       ? `${String(halAwal).split(/[–-]/)[0].trim()}–${String(halAkhir).split(/[–-]/).pop().trim()}`
       : (halAkhir || halAwal);
     const halPart = halSpan ? `Hal ${halSpan}` : '';
-    const text = [babSpan, list.length ? `${list.length}x kajian${halPart ? ' · ' + halPart : ''}` : '']
-      .filter(Boolean).join(' · ') || 'Belum ada jurnal materi';
+    const text = [babSpan, halPart].filter(Boolean).join(' · ') || 'Belum ada jurnal materi';
     const arabMap = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
     const toArDigits = value => String(value == null ? '' : value).replace(/\d/g, d => arabMap[Number(d)]);
-    const textAr = [babSpan, list.length ? `${toArDigits(list.length)} دروس${halSpan ? ' · ص ' + toArDigits(halSpan) : ''}` : '']
-      .filter(Boolean).join(' · ') || 'لم تُسجل دروس بعد';
+    const textAr = [babSpan, halSpan ? 'ص ' + toArDigits(halSpan) : ''].filter(Boolean).join(' · ') || 'لم تُسجل دروس بعد';
     return { text, textAr, count: list.length, babSpan, halSpan, hasJurnal: list.length > 0 };
   }
 
@@ -2143,6 +2139,7 @@ const Store = (() => {
       if (savedEntry.capaianSource === 'manual') source = 'manual';
       else if (savedEntry.capaianSource === 'auto') source = 'auto';
       else if (savedText !== gen.text && !isLegacyGeneratedCapaian(savedText)) source = 'manual';
+      else if (isLegacyGeneratedCapaian(savedText)) source = 'auto';
     }
     return {
       text: source === 'manual' && savedText ? savedText : gen.text,

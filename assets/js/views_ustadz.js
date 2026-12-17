@@ -1245,6 +1245,7 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
             const nextKajian = Object.assign({}, (existing && existing.nilaiKajian) || {});
             nextKajian[mapelId] = Object.assign({}, nextKajian[mapelId] || {}, {
               mapel: mapelObj.nama,
+              mapelArab: mapelObj.namaArab || '',
               kitab: mapelObj.kitabNama || rowMeta.kitab || '',
               capaian: capTxt,
               capaianSource,
@@ -1342,14 +1343,13 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
         .slice()
         .sort((a, b) => Store.educationLabel(a).localeCompare(Store.educationLabel(b), 'id') || a.nama.localeCompare(b.nama, 'id'));
 
-      const includeKajianCount = Store.getSettings().raportSertakanJumlahKajian !== false;
       let sampleJournalBab = '';
       currentRows = students.map(s => {
         const journals = Store.jurnalTalimForSantri(s, range.dari, range.sampai)
           .filter(j => j.mapelId === mapelId || (mapelObj && j.mapel === mapelObj.nama));
         const last = journals[journals.length - 1] || {};
         const generated = Store.capaianDariJurnal(journals);
-        const stripCount = txt => includeKajianCount ? txt : (String(txt || '').split(/\s*·\s*/).filter(part => part && !/^\d+x\s+kajian$/i.test(part.trim())).join(' · ') || txt);
+        const stripCount = txt => String(txt || '').split(/\s*·\s*/).filter(part => part && !/^\d+x\s+kajian$/i.test(part.trim())).join(' · ') || txt;
         const defaultCapaian = stripCount(generated.text);
         if (!sampleJournalBab && generated.hasJurnal) sampleJournalBab = defaultCapaian;
 
@@ -1505,7 +1505,7 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
           const halaqah = Store.findHalaqahForUstadz(ustadz);
           const mapel = Store.findTalimMapel(mapelId);
           const pendidikan = Store.talimClassFromKey(kelasKeys[0]);
-          const journal = { id: journalId, tanggal: m.querySelector('#f-talim-tgl').value, ustadzId, ustadz: ustadz.nama, halaqah: halaqah?.nama || ustadz.halaqah || '', mapelId, mapel: mapel?.nama || '', tingkat: pendidikan.tingkat, kelas: pendidikan.kelas, kelasKeys, judulKitab, bab, pembahasan, halaman };
+          const journal = { id: journalId, tanggal: m.querySelector('#f-talim-tgl').value, ustadzId, ustadz: ustadz.nama, halaqah: halaqah?.nama || ustadz.halaqah || '', mapelId, mapel: mapel?.nama || '', mapelArab: mapel?.namaArab || '', tingkat: pendidikan.tingkat, kelas: pendidikan.kelas, kelasKeys, judulKitab, bab, pembahasan, halaman };
           const existingIndex = db.jurnalTalim.findIndex(j => j.id === journalId);
           if (existingIndex === -1) {
             db.jurnalTalim.push(journal);

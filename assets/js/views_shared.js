@@ -659,8 +659,6 @@ const _laporanRequests = new WeakMap();
         hadir: summary.hadir || 0,
         totalK: summary.totalK || 0,
         pct: summary.pct || 0,
-        jumlahSetoran: Number(summary.jumlahSetoran) || 0,
-        jumlahKajian: Number(summary.jumlahKajian) || 0,
         setoranAwal: summary.setoranAwal,
         setoranAkhir: summary.setoranAkhir,
         juzLabel: Store.juzHafalanDisplay(s.id)
@@ -712,31 +710,18 @@ const _laporanRequests = new WeakMap();
     return Store.getSettings().laporanSertakanKehadiran !== false;
   }
 
-  function laporanIncludeSetoranCount(filters) {
-    const f = filters || {};
-    if (typeof f.includeSetoranCount === 'boolean') return f.includeSetoranCount;
-    return Store.getSettings().laporanSertakanJumlahSetoran !== false;
-  }
 
-  function laporanIncludeKajianCount(filters) {
-    if (!Store.hasFeature('talim')) return false;
-    const f = filters || {};
-    if (typeof f.includeKajianCount === 'boolean') return f.includeKajianCount;
-    return Store.getSettings().laporanSertakanJumlahKajian !== false;
-  }
+
+
 
   function laporanColumnsConfig(filters) {
     const showAtt = laporanIncludeAttendance(filters);
-    const showSetoranCount = laporanIncludeSetoranCount(filters);
-    const showKajianCount = laporanIncludeKajianCount(filters);
-    const colCount = 11 + (showSetoranCount ? 1 : 0) + (showKajianCount ? 1 : 0) + (showAtt ? 2 : 0);
-    return { showAtt, showSetoranCount, showKajianCount, colCount };
+    const colCount = 11 + (showAtt ? 2 : 0);
+    return { showAtt, colCount };
   }
 
   function renderLaporanRows(rows, opts = {}) {
     const showAtt = opts.showAtt !== false;
-    const showSetoranCount = opts.showSetoranCount !== false;
-    const showKajianCount = !!opts.showKajianCount;
     const sesiList = Store.sesiList();
     return rows.map(r => {
       const hp = r.hadirPerSesi || {};
@@ -754,8 +739,6 @@ const _laporanRequests = new WeakMap();
         <td class="center">${r.setoranAkhir ? UI.esc(formatSetoranLabel(r.setoranAkhir)) : '-'}</td>
         <td class="center">${r.hafalan ? r.hafalan.pages + ' hlm' + (r.juzLabel ? '<br><span style="font-size:11px">' + UI.esc(r.juzLabel) + '</span>' : '') : '-'}</td>
         <td class="center">${r.nilai ? r.nilai : '-'}</td>
-        ${showSetoranCount ? `<td class="center">${r.jumlahSetoran}x</td>` : ''}
-        ${showKajianCount ? `<td class="center">${r.jumlahKajian}x</td>` : ''}
         ${showAtt ? `<td class="center" style="font-size:12px" title="${UI.esc('Hadir ' + titleParts)}">${numParts}</td>
         <td class="center">${r.hadir}/${r.totalK} (${r.pct}%)</td>` : ''}
       </tr>`;
@@ -822,7 +805,7 @@ const _laporanRequests = new WeakMap();
     _laporanData = reportData;
     _laporanBaseRows = buildLaporanRows(_laporanFilters, _laporanData);
     const colCfg = laporanColumnsConfig(_laporanFilters);
-    const { showAtt, showSetoranCount, showKajianCount, colCount } = colCfg;
+    const { showAtt, colCount } = colCfg;
     const rows = sortLaporanRows(_laporanBaseRows);
     const bulan = _laporanFilters.bulan || Store.todayStr().slice(0, 7);
     const periode = (_laporanFilters.dari && _laporanFilters.sampai)
@@ -838,8 +821,6 @@ const _laporanRequests = new WeakMap();
             <th class="center">No</th>${laporanSortHeader('Santri', 'nama')}<th>NIS</th>${laporanSortHeader('Tingkat &amp; Kelas', 'kelas')}${laporanSortHeader('Halaqah', 'halaqah')}<th>Level</th>
             <th class="center">JK</th><th class="center">Setoran Awal</th><th class="center">Setoran Akhir</th>
             <th class="center">Total Hafalan</th><th class="center">Rata Nilai</th>
-            ${showSetoranCount ? '<th class="center">Jumlah Setoran</th>' : ''}
-            ${showKajianCount ? '<th class="center">Jumlah Kajian</th>' : ''}
             ${showAtt ? `<th class="center" title="${UI.esc('Rincian Sesi Hadir: ' + Store.sesiList().join(' · '))}">Hadir per Sesi<br><span style="font-weight:400;font-size:10px">${UI.esc(Store.sesiList().map(s => s.slice(0, 3)).join(' · '))}</span></th>
             <th class="center">Kehadiran (${UI.esc(periode)})</th>` : ''}
           </tr></thead>
@@ -1178,7 +1159,7 @@ if (typeof document !== 'undefined' && !document._setoranDetailBound) {
 function exportLaporanExcel(filters) {
     const db = Store.get();
     const f = filters || {};
-    const { showAtt, showSetoranCount, showKajianCount } = laporanColumnsConfig(f);
+    const { showAtt } = laporanColumnsConfig(f);
     const bulan = f.bulan || Store.todayStr().slice(0, 7);
     const periode = (f.dari && f.sampai)
       ? UI.fmtDate(f.dari) + ' – ' + UI.fmtDate(f.sampai)
@@ -1198,8 +1179,6 @@ function exportLaporanExcel(filters) {
       <td class="center">${r.setoranAkhir ? UI.esc(formatSetoranLabel(r.setoranAkhir)) : '-'}</td>
       <td class="center">${r.hafalan ? r.hafalan.pages + (r.juzLabel ? '<br><span style="font-size:10px">' + UI.esc(r.juzLabel) + '</span>' : '') : '-'}</td>
       <td class="center">${r.nilai || 0}</td>
-      ${showSetoranCount ? `<td class="center">${r.jumlahSetoran}</td>` : ''}
-      ${showKajianCount ? `<td class="center">${r.jumlahKajian}</td>` : ''}
       ${showAtt ? `${sesiList.map(sesi => `<td class="center">${(r.hadirPerSesi && r.hadirPerSesi[sesi]) || 0}</td>`).join('')}
       <td class="center">${r.hadir}</td>
       <td class="center">${r.totalK}</td>
@@ -1224,8 +1203,6 @@ function exportLaporanExcel(filters) {
       <th class="center">No</th><th>Santri</th><th>NIS</th><th>Tingkat &amp; Kelas</th><th>Halaqah</th><th>Level</th><th class="center">JK</th>
       <th class="center">Setoran Awal</th><th class="center">Setoran Akhir</th>
       <th class="center">Total Hafalan</th><th class="center">Rata Nilai</th>
-      ${showSetoranCount ? '<th class="center">Jumlah Setoran</th>' : ''}
-      ${showKajianCount ? '<th class="center">Jumlah Kajian</th>' : ''}
       ${showAtt ? `${sesiList.map(sesi => `<th class="center">${UI.esc(sesi)}</th>`).join('')}
       <th class="center">Total Hadir</th><th class="center">Total Kehadiran</th><th class="center">%</th>` : ''}<th>Status</th>
     </tr></thead>
@@ -1663,23 +1640,7 @@ function exportLaporanExcel(filters) {
     return Store.getSettings().raportSertakanKehadiran !== false;
   }
 
-  function raportIncludeSetoranCount(state) {
-    if (state && typeof state.includeSetoranCount === 'boolean') return state.includeSetoranCount;
-    return Store.getSettings().raportSertakanJumlahSetoran !== false;
-  }
 
-  function raportIncludeKajianCount(state) {
-    if (!Store.hasFeature('talim')) return false;
-    if (state && typeof state.includeKajianCount === 'boolean') return state.includeKajianCount;
-    return Store.getSettings().raportSertakanJumlahKajian !== false;
-  }
-
-  function stripKajianCountFromCapaian(raw) {
-    return String(raw || '')
-      .split(/\s*·\s*/)
-      .filter(part => part && !/^\d+x\s+kajian$/i.test(part.trim()))
-      .join(' · ');
-  }
 
   function buildRaportInfo(s, state) {
     const db = Store.get();
@@ -1711,7 +1672,6 @@ function exportLaporanExcel(filters) {
     const totalH = Store.hasFeature('ziyadah') || Store.hasFeature('mutqin') ? Store.totalHafalanSantri(s.id) : null;
     const juzLabel = totalH ? Store.juzHafalanDisplay(s.id) : null;
     const includeAtt = raportIncludeAttendance(state);
-    const includeKajianCount = raportIncludeKajianCount(state);
     const today = Store.todayStr();
     const absSampai = (sampai && sampai > today) ? today : sampai;
     const kehadiran = (includeAtt && Store.hasFeature('presensi')) ? Store.rekapKehadiranSantri(s.id, dari, absSampai).total : null;
@@ -1751,17 +1711,21 @@ function exportLaporanExcel(filters) {
       const mapelObj = Store.findTalimMapel ? Store.findTalimMapel(key) : null;
       const mapelName = (savedEntry && typeof savedEntry === 'object' && savedEntry.mapel)
         || last.mapel || (mapelObj && mapelObj.nama) || key;
+      const mapelNameArab = (mapelObj && mapelObj.namaArab)
+        || (savedEntry && typeof savedEntry === 'object' && savedEntry.mapelArab)
+        || last.mapelArab || '';
       const kitabName = (savedEntry && typeof savedEntry === 'object' && savedEntry.kitab)
         || last.judulKitab || (mapelObj && mapelObj.kitabNama) || '';
       const generated = Store.capaianDariJurnal(list);
       const resolved = Store.resolveCapaian(savedEntry, generated);
       const hasCustomCapaian = resolved.isManual;
-      const defaultCapaian = includeKajianCount ? generated.text : (stripKajianCountFromCapaian(generated.text) || generated.text);
-      const defaultCapaianAr = includeKajianCount ? generated.textAr : (String(generated.textAr || '').split(/\s*·\s*/).filter(part => part && !/دروس/.test(part)).join(' · ') || generated.textAr);
-      let capaian = resolved.isManual ? resolved.text : defaultCapaian;
-      if (!includeKajianCount && resolved.isManual) {
-        capaian = stripKajianCountFromCapaian(resolved.text) || defaultCapaian;
-      }
+      const defaultCapaian = generated.text;
+      const defaultCapaianAr = generated.textAr;
+      const stripKajianCount = txt => String(txt || '')
+        .split(/\s*·\s*/)
+        .filter(part => part && !/^\d+x\s+kajian$/i.test(part.trim()))
+        .join(' · ');
+      let capaian = resolved.isManual ? (stripKajianCount(resolved.text) || defaultCapaian) : defaultCapaian;
       const capaianSource = resolved.source;
       const capaianArab = (savedEntry && typeof savedEntry === 'object' && savedEntry.capaianArab)
         ? String(savedEntry.capaianArab).trim()
@@ -1771,7 +1735,7 @@ function exportLaporanExcel(filters) {
       const nilai = (rawNilai !== '' && rawNilai !== null && rawNilai !== undefined && Number.isFinite(numNilai) && numNilai > 0)
         ? Math.round(numNilai)
         : 0;
-      return { key, mapel: mapelName, kitab: kitabName, count: list.length, defaultCapaian, defaultCapaianAr, hasCustomCapaian, capaian, capaianArab, capaianSource, nilai };
+      return { key, mapel: mapelName, mapelArab: mapelNameArab, kitab: kitabName, count: list.length, defaultCapaian, defaultCapaianAr, hasCustomCapaian, capaian, capaianArab, capaianSource, nilai };
     });
 
     const scoredPrograms = [];
@@ -1855,7 +1819,6 @@ function exportLaporanExcel(filters) {
     const halaqahArStr = raportHalaqahSummaryArab(s);
     const ustadzArStr = info.ustadzLabelArab || info.ustadzLabel;
 
-    const includeSetoranCount = raportIncludeSetoranCount(state);
     const progRows = [];
     if (Store.hasFeature('tahsin') && (Store.santriHasProgram(s, 'Tahsin') || info.tahsinList.length)) {
       const last = info.tahsinList[info.tahsinList.length - 1];
@@ -1863,10 +1826,10 @@ function exportLaporanExcel(filters) {
         idName: 'Tahsin / Bacaan',
         arName: 'تحسين التلاوة',
         idCap: info.tahsinList.length
-          ? `${includeSetoranCount ? info.tahsinList.length + 'x setoran · ' : ''}Mencapai Hal ${last.halAkhir}`
+          ? `Mencapai Hal ${last.halAkhir}`
           : 'Belum ada setoran pada periode ini',
         arCap: info.tahsinList.length
-          ? `${includeSetoranCount ? toArabicDigits(info.tahsinList.length) + ' مرات تسميع · ' : ''}وصل إلى الصفحة ${toArabicDigits(last.halAkhir)}`
+          ? `وصل إلى الصفحة ${toArabicDigits(last.halAkhir)}`
           : 'لم يتم التسميع خلال هذه الفترة',
         idSub: '',
         arSub: '',
@@ -1883,10 +1846,10 @@ function exportLaporanExcel(filters) {
         idName: 'Ziyadah (Tahfidz)',
         arName: 'الزيادة (حفظ القرآن)',
         idCap: info.ziyadahList.length
-          ? `${includeSetoranCount ? info.ziyadahList.length + 'x setoran · ' : ''}${formatSetoranLabel(last)}`
+          ? `${formatSetoranLabel(last)}`
           : 'Belum ada setoran pada periode ini',
         arCap: info.ziyadahList.length
-          ? `${includeSetoranCount ? toArabicDigits(info.ziyadahList.length) + ' مرات تسميع · ' : ''}${formatSetoranLabelArab(last)}`
+          ? `${formatSetoranLabelArab(last)}`
           : 'لم يتم التسميع خلال هذه الفترة',
         idSub: info.totalH
           ? `Total Hafalan: ${info.totalH.pages} halaman penuh${info.juzLabel ? ' (' + info.juzLabel + ')' : ''}`
@@ -1907,10 +1870,10 @@ function exportLaporanExcel(filters) {
         idName: 'Program Mutqin',
         arName: 'برنامج الإتقان',
         idCap: info.mutqinList.length
-          ? `${includeSetoranCount ? info.mutqinList.length + 'x ujian · ' : ''}${info.mutqinPages ? info.mutqinPages + ' hlm · ' : ''}${formatSetoranLabel(last)}`
+          ? `${info.mutqinPages ? info.mutqinPages + ' hlm · ' : ''}${formatSetoranLabel(last)}`
           : 'Belum ada setoran pada periode ini',
         arCap: info.mutqinList.length
-          ? `${includeSetoranCount ? toArabicDigits(info.mutqinList.length) + ' مرات اختبار · ' : ''}${info.mutqinPages ? toArabicDigits(info.mutqinPages) + ' صفحة · ' : ''}${formatSetoranLabelArab(last)}`
+          ? `${info.mutqinPages ? toArabicDigits(info.mutqinPages) + ' صفحة · ' : ''}${formatSetoranLabelArab(last)}`
           : 'لم يتم الاختبار خلال هذه الفترة',
         idSub: '',
         arSub: '',
@@ -1928,10 +1891,10 @@ function exportLaporanExcel(filters) {
         idName: 'Murojaah',
         arName: 'المراجعة',
         idCap: ms.setoran
-          ? `${includeSetoranCount ? ms.setoran + 'x pengulangan · ' : ''}${ms.pages} halaman penuh (${ms.ayahs} ayat)`
+          ? `${ms.pages} halaman penuh (${ms.ayahs} ayat)`
           : 'Belum ada catatan murojaah pada periode ini',
         arCap: ms.setoran
-          ? `${includeSetoranCount ? toArabicDigits(ms.setoran) + ' مرات مراجعة · ' : ''}${toArabicDigits(ms.pages)} صفحة كاملة (${toArabicDigits(ms.ayahs)} آية)`
+          ? `${toArabicDigits(ms.pages)} صفحة كاملة (${toArabicDigits(ms.ayahs)} آية)`
           : 'لم تُسجل مراجعة خلال هذه الفترة',
         idSub: '',
         arSub: '',
@@ -1977,7 +1940,7 @@ function exportLaporanExcel(filters) {
           const kajianTitle = /^kajian\b/i.test(k.mapel) ? k.mapel : `Kajian ${k.mapel}`;
           progRows.push({
             idName: kajianTitle,
-            arName: `مادة ${k.mapel}`,
+            arName: `مادة ${k.mapelArab || k.mapel}`,
             idCap: k.capaian,
             arCap: k.capaianArab || (k.hasCustomCapaian ? k.capaian : k.defaultCapaianAr),
             idSub: '',
@@ -2106,7 +2069,6 @@ function exportLaporanExcel(filters) {
 
     return {
       model, isRtl, isBi,
-      includeSetoranCount,
       logoUrl: UI.safeUrl(cfg.logo),
       instName: isRtl ? (instAr || instId) : instId,
       instNameAr: instAr,
@@ -2563,9 +2525,7 @@ function exportLaporanExcel(filters) {
       tingkat: '',
       kelas: '',
       cari: '',
-      includeAttendance: cfg.raportSertakanKehadiran !== false,
-      includeSetoranCount: cfg.raportSertakanJumlahSetoran !== false,
-      includeKajianCount: cfg.raportSertakanJumlahKajian !== false
+      includeAttendance: cfg.raportSertakanKehadiran !== false
     };
 
     const previewStyle = `
@@ -2660,14 +2620,6 @@ function exportLaporanExcel(filters) {
               <input type="checkbox" id="rp-sertakan-kehadiran" ${state.includeAttendance ? 'checked' : ''}>
               <span>Sertakan Kehadiran</span>
             </label>
-            <label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none">
-              <input type="checkbox" id="rp-sertakan-jumlah-setoran" ${state.includeSetoranCount ? 'checked' : ''}>
-              <span>Sertakan Jumlah Setoran</span>
-            </label>
-            ${Store.hasFeature('talim') ? `<label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none">
-              <input type="checkbox" id="rp-sertakan-jumlah-kajian" ${state.includeKajianCount ? 'checked' : ''}>
-              <span>Sertakan Jumlah Kajian</span>
-            </label>` : ''}
           </div>` : ''}
         </div>
         <div class="rp-filter-grid">
@@ -2720,8 +2672,6 @@ function exportLaporanExcel(filters) {
     const kelasEl = container.querySelector('#rp-kelas');
     const cariEl = container.querySelector('#rp-cari');
     const attEl = container.querySelector('#rp-sertakan-kehadiran');
-    const setoranCountEl = container.querySelector('#rp-sertakan-jumlah-setoran');
-    const kajianCountEl = container.querySelector('#rp-sertakan-jumlah-kajian');
     const bodyEl = container.querySelector('#rp-body');
     const printAllBtn = container.querySelector('#rp-print-all');
     const zipAllBtn = container.querySelector('#rp-download-zip');
@@ -3027,26 +2977,26 @@ function exportLaporanExcel(filters) {
       ];
       if (Store.hasFeature('tahsin') && (Store.santriHasProgram(s, 'Tahsin') || info.tahsinList.length)) {
         const last = info.tahsinList[info.tahsinList.length - 1];
-        const cap = info.tahsinList.length ? `${d.includeSetoranCount ? info.tahsinList.length + 'x setoran · ' : ''}Mencapai Hal ${last.halAkhir}` : 'Belum ada setoran';
+        const cap = info.tahsinList.length ? `Mencapai Hal ${last.halAkhir}` : 'Belum ada setoran';
         lines.push(`• Tahsin: ${cap} | Nilai: ${info.tahsinAvg || '-'} (${raportPredikat(info.tahsinAvg)})`);
       }
       if (Store.hasFeature('ziyadah') && (Store.santriHasProgram(s, 'Ziyadah') || info.ziyadahList.length)) {
         const last = info.ziyadahList[info.ziyadahList.length - 1];
-        const cap = info.ziyadahList.length ? `${d.includeSetoranCount ? info.ziyadahList.length + 'x setoran · ' : ''}${formatSetoranLabel(last)}` : 'Belum ada setoran';
+        const cap = info.ziyadahList.length ? `${formatSetoranLabel(last)}` : 'Belum ada setoran';
         const kum = info.totalH ? `, Total: ${info.totalH.pages} hlm${info.juzLabel ? ' (' + info.juzLabel + ')' : ''}` : '';
         lines.push(`• Ziyadah: ${cap}${kum} | Nilai: ${info.ziyadahAvg || '-'} (${raportPredikat(info.ziyadahAvg)})`);
       }
       if (Store.hasFeature('mutqin') && (Store.santriHasProgram(s, 'Mutqin') || info.mutqinList.length)) {
         const last = info.mutqinList[info.mutqinList.length - 1];
         const cap = info.mutqinList.length
-          ? `${d.includeSetoranCount ? info.mutqinList.length + 'x ujian · ' : ''}${info.mutqinPages ? info.mutqinPages + ' hlm · ' : ''}${formatSetoranLabel(last)}`
+          ? `${info.mutqinPages ? info.mutqinPages + ' hlm · ' : ''}${formatSetoranLabel(last)}`
           : 'Belum ada ujian';
         lines.push(`• Mutqin: ${cap} | Nilai: ${info.mutqinAvg || '-'} (${raportPredikat(info.mutqinAvg)})`);
       }
       if (Store.hasFeature('murojaah') && info.murojaahStats) {
         const ms = info.murojaahStats;
         const cap = ms.setoran
-          ? `${d.includeSetoranCount ? ms.setoran + 'x pengulangan (' : ''}${ms.pages} hlm / ${ms.ayahs} ayat${d.includeSetoranCount ? ')' : ''}`
+          ? `${ms.pages} hlm / ${ms.ayahs} ayat`
           : 'Belum ada catatan';
         lines.push(`• Murojaah: ${cap} | Nilai: ${ms.nilaiRata || '-'} (${raportPredikat(ms.nilaiRata || 0)})`);
       }
@@ -3199,23 +3149,23 @@ function exportLaporanExcel(filters) {
         const progRows = [];
         if (Store.hasFeature('tahsin') && (Store.santriHasProgram(s, 'Tahsin') || info.tahsinList.length)) {
           const last = info.tahsinList[info.tahsinList.length - 1];
-          progRows.push(['Tahsin / Bacaan', info.tahsinList.length ? `${d.includeSetoranCount ? info.tahsinList.length + 'x setoran · ' : ''}Mencapai Hal ${last.halAkhir}` : 'Belum ada setoran pada periode ini', String(info.tahsinAvg || '-'), raportPredikat(info.tahsinAvg)]);
+          progRows.push(['Tahsin / Bacaan', info.tahsinList.length ? `Mencapai Hal ${last.halAkhir}` : 'Belum ada setoran pada periode ini', String(info.tahsinAvg || '-'), raportPredikat(info.tahsinAvg)]);
         }
         if (Store.hasFeature('ziyadah') && (Store.santriHasProgram(s, 'Ziyadah') || info.ziyadahList.length)) {
           const last = info.ziyadahList[info.ziyadahList.length - 1];
-          const range = info.ziyadahList.length ? `${d.includeSetoranCount ? info.ziyadahList.length + 'x setoran · ' : ''}${formatSetoranLabel(last)}` : 'Belum ada setoran pada periode ini';
+          const range = info.ziyadahList.length ? `${formatSetoranLabel(last)}` : 'Belum ada setoran pada periode ini';
           const kum = info.totalH ? `Total: ${info.totalH.pages} hlm${info.juzLabel ? ' (' + info.juzLabel + ')' : ''}` : '';
           progRows.push(['Ziyadah (Tahfidz)', kum ? `${range}\n${kum}` : range, String(info.ziyadahAvg || '-'), raportPredikat(info.ziyadahAvg)]);
         }
         if (Store.hasFeature('mutqin') && (Store.santriHasProgram(s, 'Mutqin') || info.mutqinList.length)) {
           const last = info.mutqinList[info.mutqinList.length - 1];
-          const cap = info.mutqinList.length ? `${d.includeSetoranCount ? info.mutqinList.length + 'x ujian · ' : ''}${info.mutqinPages ? info.mutqinPages + ' hlm · ' : ''}${formatSetoranLabel(last)}` : 'Belum ada setoran pada periode ini';
+          const cap = info.mutqinList.length ? `${info.mutqinPages ? info.mutqinPages + ' hlm · ' : ''}${formatSetoranLabel(last)}` : 'Belum ada setoran pada periode ini';
           progRows.push(['Program Mutqin', cap, String(info.mutqinAvg || '-'), raportPredikat(info.mutqinAvg)]);
         }
         if (Store.hasFeature('murojaah') && info.murojaahStats) {
           const ms = info.murojaahStats;
           const mAvg = ms.nilaiRata || 0;
-          progRows.push(['Murojaah', ms.setoran ? `${d.includeSetoranCount ? ms.setoran + 'x pengulangan · ' : ''}${ms.pages} hlm (${ms.ayahs} ayat)` : 'Belum ada catatan murojaah', String(mAvg || '-'), raportPredikat(mAvg)]);
+          progRows.push(['Murojaah', ms.setoran ? `${ms.pages} hlm (${ms.ayahs} ayat)` : 'Belum ada catatan murojaah', String(mAvg || '-'), raportPredikat(mAvg)]);
         }
         if (info.ujianTahsin && (info.ujianTahsin.nilai || info.ujianTahsin.materi)) {
           const u = info.ujianTahsin;
@@ -4363,9 +4313,7 @@ function exportLaporanExcel(filters) {
     if (kelasEl) kelasEl.onchange = () => { state.kelas = kelasEl.value; paint(); };
     if (cariEl) bindSearchInput(cariEl, () => { state.cari = cariEl.value; paint(); });
     [
-      [attEl, 'includeAttendance', 'raportSertakanKehadiran'],
-      [setoranCountEl, 'includeSetoranCount', 'raportSertakanJumlahSetoran'],
-      [kajianCountEl, 'includeKajianCount', 'raportSertakanJumlahKajian']
+      [attEl, 'includeAttendance', 'raportSertakanKehadiran']
     ].forEach(([el, stateKey, settingKey]) => {
       if (!el) return;
       el.onchange = () => {

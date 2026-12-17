@@ -2637,8 +2637,6 @@ const Admin = (() => {
     const db = Store.get();
     const isAdmin = Store.getSession()?.role === 'admin';
     const showAtt = db.settings?.laporanSertakanKehadiran !== false;
-    const showSetoranCount = db.settings?.laporanSertakanJumlahSetoran !== false;
-    const showKajianCount = db.settings?.laporanSertakanJumlahKajian !== false;
     const range = Shared.rekapSetoranRange();
     document.getElementById('view-content').innerHTML = `
       <div class="clay-card mb">
@@ -2664,22 +2662,12 @@ const Admin = (() => {
               <input type="checkbox" id="f-sertakan-kehadiran" ${showAtt ? 'checked' : ''}>
               <span>Sertakan Kehadiran</span>
             </label>
-            <label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none">
-              <input type="checkbox" id="f-sertakan-jumlah-setoran" ${showSetoranCount ? 'checked' : ''}>
-              <span>Sertakan Jumlah Setoran</span>
-            </label>
-            ${Store.hasFeature('talim') ? `<label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none">
-              <input type="checkbox" id="f-sertakan-jumlah-kajian" ${showKajianCount ? 'checked' : ''}>
-              <span>Sertakan Jumlah Kajian</span>
-            </label>` : ''}
           </div>` : ''}
         </div>
       </div>
       <div id="laporan-content"></div>`;
     const apply = () => {
       const attEl = document.getElementById('f-sertakan-kehadiran');
-      const setoranCountEl = document.getElementById('f-sertakan-jumlah-setoran');
-      const kajianCountEl = document.getElementById('f-sertakan-jumlah-kajian');
       const f = {
         dari: document.getElementById('f-dari').value,
         sampai: document.getElementById('f-sampai').value,
@@ -2689,17 +2677,13 @@ const Admin = (() => {
         kelas: document.getElementById('f-kelas').value,
         status: document.getElementById('f-status').value,
         bulan: (document.getElementById('f-dari').value || '').slice(0, 7),
-        includeAttendance: attEl ? attEl.checked : (Store.getSettings().laporanSertakanKehadiran !== false),
-        includeSetoranCount: setoranCountEl ? setoranCountEl.checked : (Store.getSettings().laporanSertakanJumlahSetoran !== false),
-        includeKajianCount: kajianCountEl ? kajianCountEl.checked : (Store.getSettings().laporanSertakanJumlahKajian !== false)
+        includeAttendance: attEl ? attEl.checked : (Store.getSettings().laporanSertakanKehadiran !== false)
       };
       Shared.setRekapSetoranRange(f.dari, f.sampai);
       Shared.loadLaporan(document.getElementById('laporan-content'), f);
     };
     [
-      ['f-sertakan-kehadiran', 'laporanSertakanKehadiran'],
-      ['f-sertakan-jumlah-setoran', 'laporanSertakanJumlahSetoran'],
-      ['f-sertakan-jumlah-kajian', 'laporanSertakanJumlahKajian']
+      ['f-sertakan-kehadiran', 'laporanSertakanKehadiran']
     ].forEach(([id, key]) => {
       const el = document.getElementById(id);
       if (el) el.onchange = () => {
@@ -3594,6 +3578,7 @@ const Admin = (() => {
 
     const body = `
       ${UI.field('Nama Mapel', `<input class="clay-input" id="m-mapel-nama" placeholder="Contoh: Fiqih" value="${UI.esc(mapelItem?.nama || '')}">`)}
+      ${UI.field('Nama Mapel (Bahasa Arab)', `<input class="clay-input" id="m-mapel-nama-arab" dir="rtl" placeholder="Contoh: الفقه" value="${UI.esc(mapelItem?.namaArab || '')}">`)}
       ${UI.field('Nama Kitab Pegangan', `<input class="clay-input" id="m-kitab-nama" placeholder="Contoh: Safinatun Najah" value="${UI.esc(mapelItem?.kitabNama || '')}">`)}
       <div style="margin-top:12px">
         <label class="field-label">File PDF Kitab</label>
@@ -3621,6 +3606,7 @@ const Admin = (() => {
         { label: 'Batal', cls: 'ghost', onClick: (modal, close) => close() },
         { label: isEdit ? 'Simpan Perubahan' : 'Tambah Mapel', cls: 'primary', onClick: async (modal, close) => {
           const namaInput = modal.querySelector('#m-mapel-nama').value.trim();
+          const namaArabInput = modal.querySelector('#m-mapel-nama-arab').value.trim();
           const kitabNamaInput = modal.querySelector('#m-kitab-nama').value.trim();
           const fileInput = modal.querySelector('#m-kitab-file');
           const file = fileInput?.files?.[0];
@@ -3656,6 +3642,7 @@ const Admin = (() => {
             const idx = data.settings.talimMapel.findIndex(item => item.id === mapelItem.id);
             if (idx !== -1) {
               data.settings.talimMapel[idx].nama = namaInput;
+              data.settings.talimMapel[idx].namaArab = namaArabInput;
               data.settings.talimMapel[idx].kitabNama = targetKitabNama;
               data.settings.talimMapel[idx].kitabUrl = kitabUrl;
               data.settings.talimMapel[idx].kitabSize = kitabSize;
@@ -3663,13 +3650,14 @@ const Admin = (() => {
             // Update nama mapel di riwayat jurnal jika nama berubah
             if (Array.isArray(data.jurnalTalim)) {
               data.jurnalTalim.forEach(j => {
-                if (j.mapelId === mapelItem.id) j.mapel = namaInput;
+                if (j.mapelId === mapelItem.id) { j.mapel = namaInput; j.mapelArab = namaArabInput; }
               });
             }
           } else {
             data.settings.talimMapel.push({
               id: Store.uid('mapel'),
               nama: namaInput,
+              namaArab: namaArabInput,
               kitabNama: targetKitabNama,
               kitabUrl,
               kitabSize
@@ -3740,7 +3728,7 @@ const Admin = (() => {
           <button class="clay-btn sm ghost" type="button" data-read-kitab="${UI.esc(item.id)}">Baca</button>
         </div>` : `<span class="muted" style="font-size:12px">Belum ada file kitab</span>`;
       return `<tr>
-        <td><b>${UI.esc(item.nama)}</b></td>
+        <td><b>${UI.esc(item.nama)}</b>${item.namaArab ? `<div class="muted" dir="rtl" style="font-size:12px;text-align:right">${UI.esc(item.namaArab)}</div>` : ''}</td>
         <td>${kitabDisplay}</td>
         <td>${pengajar} ustadz</td>
         <td>
@@ -4036,14 +4024,6 @@ const Admin = (() => {
               <button class="clay-toggle ${s.laporanSertakanKehadiran !== false ? 'on' : ''}" id="s-laporan-kehadiran" type="button"></button>
               <span id="s-laporan-kehadiran-label" style="font-size:13px">${s.laporanSertakanKehadiran !== false ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran'}</span>
             </label>
-            <label style="display:flex;align-items:center;gap:8px">
-              <button class="clay-toggle ${s.laporanSertakanJumlahSetoran !== false ? 'on' : ''}" id="s-laporan-jumlah-setoran" type="button"></button>
-              <span id="s-laporan-jumlah-setoran-label" style="font-size:13px">${s.laporanSertakanJumlahSetoran !== false ? 'Sertakan Jumlah Setoran' : 'Sembunyikan Jumlah Setoran'}</span>
-            </label>
-            <label style="display:flex;align-items:center;gap:8px">
-              <button class="clay-toggle ${s.laporanSertakanJumlahKajian !== false ? 'on' : ''}" id="s-laporan-jumlah-kajian" type="button"></button>
-              <span id="s-laporan-jumlah-kajian-label" style="font-size:13px">${s.laporanSertakanJumlahKajian !== false ? 'Sertakan Jumlah Kajian' : 'Sembunyikan Jumlah Kajian'}</span>
-            </label>
           </div>
         </div>
       </div>
@@ -4122,14 +4102,6 @@ const Admin = (() => {
             <label style="display:flex;align-items:center;gap:8px">
               <button class="clay-toggle ${s.raportSertakanKehadiran !== false ? 'on' : ''}" id="s-raport-kehadiran" type="button"></button>
               <span id="s-raport-kehadiran-label" style="font-size:13px">${s.raportSertakanKehadiran !== false ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran'}</span>
-            </label>
-            <label style="display:flex;align-items:center;gap:8px">
-              <button class="clay-toggle ${s.raportSertakanJumlahSetoran !== false ? 'on' : ''}" id="s-raport-jumlah-setoran" type="button"></button>
-              <span id="s-raport-jumlah-setoran-label" style="font-size:13px">${s.raportSertakanJumlahSetoran !== false ? 'Sertakan Jumlah Setoran' : 'Sembunyikan Jumlah Setoran'}</span>
-            </label>
-            <label style="display:flex;align-items:center;gap:8px">
-              <button class="clay-toggle ${s.raportSertakanJumlahKajian !== false ? 'on' : ''}" id="s-raport-jumlah-kajian" type="button"></button>
-              <span id="s-raport-jumlah-kajian-label" style="font-size:13px">${s.raportSertakanJumlahKajian !== false ? 'Sertakan Jumlah Kajian' : 'Sembunyikan Jumlah Kajian'}</span>
             </label>
           </div>
         </div>
@@ -4519,11 +4491,7 @@ const Admin = (() => {
 
     [
       ['s-laporan-kehadiran', 'Sertakan Kehadiran', 'Sembunyikan Kehadiran'],
-      ['s-laporan-jumlah-setoran', 'Sertakan Jumlah Setoran', 'Sembunyikan Jumlah Setoran'],
-      ['s-laporan-jumlah-kajian', 'Sertakan Jumlah Kajian', 'Sembunyikan Jumlah Kajian'],
-      ['s-raport-kehadiran', 'Sertakan Kehadiran', 'Sembunyikan Kehadiran'],
-      ['s-raport-jumlah-setoran', 'Sertakan Jumlah Setoran', 'Sembunyikan Jumlah Setoran'],
-      ['s-raport-jumlah-kajian', 'Sertakan Jumlah Kajian', 'Sembunyikan Jumlah Kajian']
+      ['s-raport-kehadiran', 'Sertakan Kehadiran', 'Sembunyikan Kehadiran']
     ].forEach(([id, onText, offText]) => {
       const el = document.getElementById(id);
       if (el) el.onclick = function() {
@@ -4865,11 +4833,7 @@ const Admin = (() => {
       db.settings.setoranMulti = document.getElementById('s-setoran-multi').classList.contains('on');
       [
         ['s-laporan-kehadiran', 'laporanSertakanKehadiran'],
-        ['s-laporan-jumlah-setoran', 'laporanSertakanJumlahSetoran'],
-        ['s-laporan-jumlah-kajian', 'laporanSertakanJumlahKajian'],
-        ['s-raport-kehadiran', 'raportSertakanKehadiran'],
-        ['s-raport-jumlah-setoran', 'raportSertakanJumlahSetoran'],
-        ['s-raport-jumlah-kajian', 'raportSertakanJumlahKajian']
+        ['s-raport-kehadiran', 'raportSertakanKehadiran']
       ].forEach(([id, key]) => {
         const el = document.getElementById(id);
         if (el) db.settings[key] = el.classList.contains('on');
