@@ -486,6 +486,35 @@ final class NormalizedStore {
         return $result;
     }
 
+    /**
+     * Count setoran records per santri within a date range for the given record types.
+     */
+    public static function getReportSetoranCounts(array $santriIds, string $from, string $to, array $types): array {
+        $definitions = self::definitions();
+        $counts = [];
+        $santriIds = array_values(array_unique(array_filter($santriIds, 'is_string')));
+        if (!$santriIds || !$types) return $counts;
+
+        foreach (array_chunk($santriIds, 500) as $ids) {
+            $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+            foreach ($types as $type) {
+                if (!isset($definitions[$type])) continue;
+                $table = self::identifier($definitions[$type]['table']);
+                $sql = 'SELECT ' . self::identifier('santri_id') . ' AS santri_id, COUNT(*) AS cnt FROM ' . $table
+                    . ' WHERE ' . self::identifier('santri_id') . ' IN (' . $placeholders . ')'
+                    . ' AND ' . self::identifier('tanggal') . ' >= ? AND ' . self::identifier('tanggal') . ' <= ?'
+                    . ' GROUP BY ' . self::identifier('santri_id');
+                $stmt = pdo()->prepare($sql);
+                $stmt->execute(array_merge($ids, [$from, $to]));
+                foreach ($stmt->fetchAll() as $row) {
+                    $id = (string)($row['santri_id'] ?? '');
+                    if ($id !== '') $counts[$id] = ($counts[$id] ?? 0) + (int)($row['cnt'] ?? 0);
+                }
+            }
+        }
+        return $counts;
+    }
+
     public static function getRecord(string $type, string $id): ?array {
         $definition = self::definition($type);
         $stmt = pdo()->prepare('SELECT * FROM ' . self::identifier($definition['table']) . ' WHERE id = ?');

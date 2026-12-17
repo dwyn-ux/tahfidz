@@ -1342,19 +1342,21 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
         .slice()
         .sort((a, b) => Store.educationLabel(a).localeCompare(Store.educationLabel(b), 'id') || a.nama.localeCompare(b.nama, 'id'));
 
+      const includeKajianCount = Store.getSettings().raportSertakanJumlahKajian !== false;
       let sampleJournalBab = '';
       currentRows = students.map(s => {
         const journals = Store.jurnalTalimForSantri(s, range.dari, range.sampai)
           .filter(j => j.mapelId === mapelId || (mapelObj && j.mapel === mapelObj.nama));
         const last = journals[journals.length - 1] || {};
         const generated = Store.capaianDariJurnal(journals);
-        const defaultCapaian = generated.text;
+        const stripCount = txt => includeKajianCount ? txt : (String(txt || '').split(/\s*·\s*/).filter(part => part && !/^\d+x\s+kajian$/i.test(part.trim())).join(' · ') || txt);
+        const defaultCapaian = stripCount(generated.text);
         if (!sampleJournalBab && generated.hasJurnal) sampleJournalBab = defaultCapaian;
 
         const saved = Store.raportFor(s.id, ta, sem);
         const savedEntry = saved && saved.nilaiKajian ? saved.nilaiKajian[mapelId] : null;
         const resolved = Store.resolveCapaian(savedEntry, generated);
-        const capaian = resolved.text;
+        const capaian = resolved.isManual ? stripCount(resolved.text) : defaultCapaian;
         const capaianSource = resolved.source;
         const capaianArab = (savedEntry && typeof savedEntry === 'object' && savedEntry.capaianArab) ? savedEntry.capaianArab : '';
         const rawNilai = (savedEntry && typeof savedEntry === 'object') ? savedEntry.nilai : savedEntry;
@@ -3039,19 +3041,39 @@ Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhir
     const c = ctx(); _scope = c.scope;
     const db = Store.get();
     const session = Store.getSession();
+    const myUstadzId = session?.refId || '';
     const halaqahs = myHalaqahs();
-    const santriList = _scope === 'all'
-      ? (db.santri || [])
-      : (db.santri || []).filter(s => halaqahs.some(h => Store.santriHasHalaqah(s, h)));
+    // Murobbi bertugas per kelas (Pengaturan ▸ Kelas & Tingkat): santri di kelas
+    // bimbingannya ikut masuk daftar walau bukan santri halaqahnya, supaya ia
+    // bisa mencetak raport sekelasnya. Izin cetak per santri tetap dijaga
+    // canPrintRaportFor di views_shared.js (hanya murobbi kelasnya/admin).
+    const isMurobbi = _scope !== 'all' && !!myUstadzId && Store.isMurobbiUstadz && Store.isMurobbiUstadz(myUstadzId);
+    const murobbiSantri = isMurobbi
+      ? (db.santri || []).filter(s => {
+          const m = Store.murobbiUntukSantri ? Store.murobbiUntukSantri(s) : null;
+          return !!m && m.id === myUstadzId;
+        })
+      : [];
+    const santriById = new Map();
+    ((_scope === 'all' ? (db.santri || []) : (db.santri || []).filter(s => halaqahs.some(h => Store.santriHasHalaqah(s, h))))
+      .concat(murobbiSantri))
+      .forEach(s => { if (s && s.id && !santriById.has(s.id)) santriById.set(s.id, s); });
+    const santriList = [...santriById.values()];
+    const halaqahById = new Map();
+    halaqahs.concat(murobbiSantri.flatMap(s => Store.halaqahForSantri ? Store.halaqahForSantri(s) : []))
+      .forEach(h => { if (h && h.id && !halaqahById.has(h.id)) halaqahById.set(h.id, h); });
+    const halaqahList = [...halaqahById.values()];
     Shared.shell(c.role, nav('ustadz_raport'), '');
-    Shared.setHeader('Raport Santri', 'Evaluasi semester, catatan pembimbing, dan cetak / unduh raport halaqah');
+    Shared.setHeader('Raport Santri', isMurobbi
+      ? 'Evaluasi semester, catatan pembimbing, dan cetak / unduh raport kelas bimbingan (murobbi) & halaqah Anda'
+      : 'Evaluasi semester, catatan pembimbing, dan cetak / unduh raport halaqah');
     Shared.renderRaportPage(document.getElementById('view-content'), {
       mode: 'staff',
       canEdit: true,
       isUstadzScope: _scope !== 'all',
-      ustadzId: _scope !== 'all' ? (session?.refId || '') : '',
-      halaqahId: halaqahs.length === 1 ? halaqahs[0].id : '',
-      halaqahList: halaqahs,
+      ustadzId: _scope !== 'all' ? myUstadzId : '',
+      halaqahId: (!isMurobbi && halaqahs.length === 1) ? halaqahs[0].id : '',
+      halaqahList,
       santriList
     });
   }

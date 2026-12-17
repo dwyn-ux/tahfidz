@@ -622,7 +622,11 @@ function getSettings(): array {
     $merged['raportPaper'] = normalizeRaportPaper($merged['raportPaper'] ?? 'A4');
     $merged['raportMargin'] = normalizeRaportMargin($merged['raportMargin'] ?? []);
     $merged['laporanSertakanKehadiran'] = normalizeBoolSetting($merged['laporanSertakanKehadiran'] ?? null, true);
+    $merged['laporanSertakanJumlahSetoran'] = normalizeBoolSetting($merged['laporanSertakanJumlahSetoran'] ?? null, true);
+    $merged['laporanSertakanJumlahKajian'] = normalizeBoolSetting($merged['laporanSertakanJumlahKajian'] ?? null, true);
     $merged['raportSertakanKehadiran'] = normalizeBoolSetting($merged['raportSertakanKehadiran'] ?? null, true);
+    $merged['raportSertakanJumlahSetoran'] = normalizeBoolSetting($merged['raportSertakanJumlahSetoran'] ?? null, true);
+    $merged['raportSertakanJumlahKajian'] = normalizeBoolSetting($merged['raportSertakanJumlahKajian'] ?? null, true);
     $merged['ujianMode'] = normalizeUjianMode($merged['ujianMode'] ?? 'halaqah');
     $merged['halaqahUjian'] = normalizeHalaqahUjian($merged['halaqahUjian'] ?? []);
     $merged['murobbiKelas'] = normalizeMurobbiKelas($merged['murobbiKelas'] ?? []);
@@ -636,7 +640,11 @@ function saveSettings(array $s) {
     $s['raportPaper'] = normalizeRaportPaper($s['raportPaper'] ?? 'A4');
     $s['raportMargin'] = normalizeRaportMargin($s['raportMargin'] ?? []);
     $s['laporanSertakanKehadiran'] = normalizeBoolSetting($s['laporanSertakanKehadiran'] ?? null, true);
+    $s['laporanSertakanJumlahSetoran'] = normalizeBoolSetting($s['laporanSertakanJumlahSetoran'] ?? null, true);
+    $s['laporanSertakanJumlahKajian'] = normalizeBoolSetting($s['laporanSertakanJumlahKajian'] ?? null, true);
     $s['raportSertakanKehadiran'] = normalizeBoolSetting($s['raportSertakanKehadiran'] ?? null, true);
+    $s['raportSertakanJumlahSetoran'] = normalizeBoolSetting($s['raportSertakanJumlahSetoran'] ?? null, true);
+    $s['raportSertakanJumlahKajian'] = normalizeBoolSetting($s['raportSertakanJumlahKajian'] ?? null, true);
     $s['ujianMode'] = normalizeUjianMode($s['ujianMode'] ?? 'halaqah');
     $s['halaqahUjian'] = normalizeHalaqahUjian($s['halaqahUjian'] ?? []);
     $s['murobbiKelas'] = normalizeMurobbiKelas($s['murobbiKelas'] ?? []);
@@ -734,7 +742,11 @@ function defaultSettings(): array {
         'raportPaper' => 'A4',
         'raportMargin' => ['top' => 10, 'right' => 10, 'bottom' => 10, 'left' => 10],
         'laporanSertakanKehadiran' => true,
+        'laporanSertakanJumlahSetoran' => true,
+        'laporanSertakanJumlahKajian' => true,
         'raportSertakanKehadiran' => true,
+        'raportSertakanJumlahSetoran' => true,
+        'raportSertakanJumlahKajian' => true,
         'ujianMode' => 'halaqah',
         'halaqahUjian' => [],
         'tahunAjaran' => '2025/2026',
@@ -772,6 +784,7 @@ function defaultSettings(): array {
             'kehadiran' => true,
             'rincianSesi' => true,
             'hafalan' => true,
+            'jumlahSetoran' => true,
             'nilai' => true,
             'catatan' => true,
         ],

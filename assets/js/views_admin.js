@@ -2637,6 +2637,8 @@ const Admin = (() => {
     const db = Store.get();
     const isAdmin = Store.getSession()?.role === 'admin';
     const showAtt = db.settings?.laporanSertakanKehadiran !== false;
+    const showSetoranCount = db.settings?.laporanSertakanJumlahSetoran !== false;
+    const showKajianCount = db.settings?.laporanSertakanJumlahKajian !== false;
     const range = Shared.rekapSetoranRange();
     document.getElementById('view-content').innerHTML = `
       <div class="clay-card mb">
@@ -2657,15 +2659,27 @@ const Admin = (() => {
             <button class="clay-btn ghost" data-lap-preset="month">Bulan Ini</button>
             <button class="clay-btn ghost" data-lap-preset="lastmonth">Bulan Lalu</button>
           </div>
-          ${isAdmin ? `<label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none">
-            <input type="checkbox" id="f-sertakan-kehadiran" ${showAtt ? 'checked' : ''}>
-            <span>Sertakan Kehadiran</span>
-          </label>` : ''}
+          ${isAdmin ? `<div class="row center" style="gap:14px;flex-wrap:wrap">
+            <label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none">
+              <input type="checkbox" id="f-sertakan-kehadiran" ${showAtt ? 'checked' : ''}>
+              <span>Sertakan Kehadiran</span>
+            </label>
+            <label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none">
+              <input type="checkbox" id="f-sertakan-jumlah-setoran" ${showSetoranCount ? 'checked' : ''}>
+              <span>Sertakan Jumlah Setoran</span>
+            </label>
+            ${Store.hasFeature('talim') ? `<label class="row center" style="gap:6px;cursor:pointer;font-size:13px;user-select:none">
+              <input type="checkbox" id="f-sertakan-jumlah-kajian" ${showKajianCount ? 'checked' : ''}>
+              <span>Sertakan Jumlah Kajian</span>
+            </label>` : ''}
+          </div>` : ''}
         </div>
       </div>
       <div id="laporan-content"></div>`;
     const apply = () => {
       const attEl = document.getElementById('f-sertakan-kehadiran');
+      const setoranCountEl = document.getElementById('f-sertakan-jumlah-setoran');
+      const kajianCountEl = document.getElementById('f-sertakan-jumlah-kajian');
       const f = {
         dari: document.getElementById('f-dari').value,
         sampai: document.getElementById('f-sampai').value,
@@ -2675,19 +2689,27 @@ const Admin = (() => {
         kelas: document.getElementById('f-kelas').value,
         status: document.getElementById('f-status').value,
         bulan: (document.getElementById('f-dari').value || '').slice(0, 7),
-        includeAttendance: attEl ? attEl.checked : (Store.getSettings().laporanSertakanKehadiran !== false)
+        includeAttendance: attEl ? attEl.checked : (Store.getSettings().laporanSertakanKehadiran !== false),
+        includeSetoranCount: setoranCountEl ? setoranCountEl.checked : (Store.getSettings().laporanSertakanJumlahSetoran !== false),
+        includeKajianCount: kajianCountEl ? kajianCountEl.checked : (Store.getSettings().laporanSertakanJumlahKajian !== false)
       };
       Shared.setRekapSetoranRange(f.dari, f.sampai);
       Shared.loadLaporan(document.getElementById('laporan-content'), f);
     };
-    const attCheck = document.getElementById('f-sertakan-kehadiran');
-    if (attCheck) attCheck.onchange = () => {
-      const curDb = Store.get();
-      if (!curDb.settings || typeof curDb.settings !== 'object') curDb.settings = {};
-      curDb.settings.laporanSertakanKehadiran = !!attCheck.checked;
-      Store.save();
-      apply();
-    };
+    [
+      ['f-sertakan-kehadiran', 'laporanSertakanKehadiran'],
+      ['f-sertakan-jumlah-setoran', 'laporanSertakanJumlahSetoran'],
+      ['f-sertakan-jumlah-kajian', 'laporanSertakanJumlahKajian']
+    ].forEach(([id, key]) => {
+      const el = document.getElementById(id);
+      if (el) el.onchange = () => {
+        const curDb = Store.get();
+        if (!curDb.settings || typeof curDb.settings !== 'object') curDb.settings = {};
+        curDb.settings[key] = !!el.checked;
+        Store.save();
+        apply();
+      };
+    });
     document.querySelectorAll('[data-lap-preset]').forEach(button => button.onclick = () => {
       const today = Store.todayStr();
       const preset = button.dataset.lapPreset;
@@ -4006,10 +4028,23 @@ const Admin = (() => {
             <button class="clay-toggle ${s.setoranMulti ? 'on' : ''}" id="s-setoran-multi" type="button"></button>
             <span id="s-setoran-label" style="font-size:13px">Setoran Ziyadah: ${s.setoranMulti ? 'Berkali-kali per hari' : 'Sekali sehari'}</span>
           </label>
-          <label style="display:flex;align-items:center;gap:8px">
-            <button class="clay-toggle ${s.laporanSertakanKehadiran !== false ? 'on' : ''}" id="s-laporan-kehadiran" type="button"></button>
-            <span id="s-laporan-kehadiran-label" style="font-size:13px">${s.laporanSertakanKehadiran !== false ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran'}</span>
-          </label>
+        </div>
+        <div style="margin-top:12px">
+          <div class="field-label" style="margin-bottom:6px">Tampilan Kolom Laporan Capaian</div>
+          <div class="row" style="gap:16px;flex-wrap:wrap">
+            <label style="display:flex;align-items:center;gap:8px">
+              <button class="clay-toggle ${s.laporanSertakanKehadiran !== false ? 'on' : ''}" id="s-laporan-kehadiran" type="button"></button>
+              <span id="s-laporan-kehadiran-label" style="font-size:13px">${s.laporanSertakanKehadiran !== false ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran'}</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px">
+              <button class="clay-toggle ${s.laporanSertakanJumlahSetoran !== false ? 'on' : ''}" id="s-laporan-jumlah-setoran" type="button"></button>
+              <span id="s-laporan-jumlah-setoran-label" style="font-size:13px">${s.laporanSertakanJumlahSetoran !== false ? 'Sertakan Jumlah Setoran' : 'Sembunyikan Jumlah Setoran'}</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px">
+              <button class="clay-toggle ${s.laporanSertakanJumlahKajian !== false ? 'on' : ''}" id="s-laporan-jumlah-kajian" type="button"></button>
+              <span id="s-laporan-jumlah-kajian-label" style="font-size:13px">${s.laporanSertakanJumlahKajian !== false ? 'Sertakan Jumlah Kajian' : 'Sembunyikan Jumlah Kajian'}</span>
+            </label>
+          </div>
         </div>
       </div>
 
@@ -4081,10 +4116,23 @@ const Admin = (() => {
             </div>
           </div>
         </div>
-        <label style="display:flex;align-items:center;gap:8px;margin-top:6px">
-          <button class="clay-toggle ${s.raportSertakanKehadiran !== false ? 'on' : ''}" id="s-raport-kehadiran" type="button"></button>
-          <span id="s-raport-kehadiran-label" style="font-size:13px">${s.raportSertakanKehadiran !== false ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran'}</span>
-        </label>
+        <div style="margin-top:10px">
+          <div class="field-label" style="margin-bottom:6px">Komponen yang Ditampilkan di Raport</div>
+          <div class="row" style="gap:16px;flex-wrap:wrap">
+            <label style="display:flex;align-items:center;gap:8px">
+              <button class="clay-toggle ${s.raportSertakanKehadiran !== false ? 'on' : ''}" id="s-raport-kehadiran" type="button"></button>
+              <span id="s-raport-kehadiran-label" style="font-size:13px">${s.raportSertakanKehadiran !== false ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran'}</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px">
+              <button class="clay-toggle ${s.raportSertakanJumlahSetoran !== false ? 'on' : ''}" id="s-raport-jumlah-setoran" type="button"></button>
+              <span id="s-raport-jumlah-setoran-label" style="font-size:13px">${s.raportSertakanJumlahSetoran !== false ? 'Sertakan Jumlah Setoran' : 'Sembunyikan Jumlah Setoran'}</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px">
+              <button class="clay-toggle ${s.raportSertakanJumlahKajian !== false ? 'on' : ''}" id="s-raport-jumlah-kajian" type="button"></button>
+              <span id="s-raport-jumlah-kajian-label" style="font-size:13px">${s.raportSertakanJumlahKajian !== false ? 'Sertakan Jumlah Kajian' : 'Sembunyikan Jumlah Kajian'}</span>
+            </label>
+          </div>
+        </div>
       </div>
       <div class="clay-card mb" style="margin-top:16px">
         <div class="row center" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
@@ -4232,6 +4280,10 @@ const Admin = (() => {
           <label style="display:flex;align-items:center;gap:8px">
             <button class="clay-toggle ${waContent('hafalan') ? 'on' : ''}" id="s-wa-c-hafalan"></button>
             <span id="s-wa-c-hafalan-label" style="font-size:13px">${waContent('hafalan') ? 'Capaian &amp; Hafalan: Aktif' : 'Capaian &amp; Hafalan: Nonaktif'}</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px">
+            <button class="clay-toggle ${waContent('jumlahSetoran') ? 'on' : ''}" id="s-wa-c-jumlahSetoran"></button>
+            <span id="s-wa-c-jumlahSetoran-label" style="font-size:13px">${waContent('jumlahSetoran') ? 'Jumlah Setoran: Aktif' : 'Jumlah Setoran: Nonaktif'}</span>
           </label>
           <label style="display:flex;align-items:center;gap:8px">
             <button class="clay-toggle ${waContent('nilai') ? 'on' : ''}" id="s-wa-c-nilai"></button>
@@ -4465,13 +4517,20 @@ const Admin = (() => {
     };
     renderKelasTingkat();
 
-    ['s-laporan-kehadiran', 's-raport-kehadiran'].forEach(id => {
+    [
+      ['s-laporan-kehadiran', 'Sertakan Kehadiran', 'Sembunyikan Kehadiran'],
+      ['s-laporan-jumlah-setoran', 'Sertakan Jumlah Setoran', 'Sembunyikan Jumlah Setoran'],
+      ['s-laporan-jumlah-kajian', 'Sertakan Jumlah Kajian', 'Sembunyikan Jumlah Kajian'],
+      ['s-raport-kehadiran', 'Sertakan Kehadiran', 'Sembunyikan Kehadiran'],
+      ['s-raport-jumlah-setoran', 'Sertakan Jumlah Setoran', 'Sembunyikan Jumlah Setoran'],
+      ['s-raport-jumlah-kajian', 'Sertakan Jumlah Kajian', 'Sembunyikan Jumlah Kajian']
+    ].forEach(([id, onText, offText]) => {
       const el = document.getElementById(id);
       if (el) el.onclick = function() {
         this.classList.toggle('on');
         const on = this.classList.contains('on');
         const label = document.getElementById(id + '-label');
-        if (label) label.textContent = on ? 'Sertakan Kehadiran' : 'Sembunyikan Kehadiran';
+        if (label) label.textContent = on ? onText : offText;
       };
     });
 
@@ -4502,10 +4561,11 @@ const Admin = (() => {
       kehadiran: 'Kehadiran / Absensi',
       rincianSesi: 'Rincian Sesi Kehadiran',
       hafalan: 'Capaian & Hafalan',
+      jumlahSetoran: 'Jumlah Setoran',
       nilai: 'Nilai Setoran',
       catatan: 'Catatan Ustadz'
     };
-    ['kehadiran', 'rincianSesi', 'hafalan', 'nilai', 'catatan'].forEach(key => {
+    ['kehadiran', 'rincianSesi', 'hafalan', 'jumlahSetoran', 'nilai', 'catatan'].forEach(key => {
       const el = document.getElementById('s-wa-c-' + key);
       if (el) el.onclick = function() {
         this.classList.toggle('on');
@@ -4803,10 +4863,17 @@ const Admin = (() => {
       db.settings.jamBelajar = document.getElementById('s-jam').value.trim();
       db.settings.defaultPasswordFormat = document.getElementById('s-pass').value.trim() || '12345678';
       db.settings.setoranMulti = document.getElementById('s-setoran-multi').classList.contains('on');
-      const lapAttEl = document.getElementById('s-laporan-kehadiran');
-      if (lapAttEl) db.settings.laporanSertakanKehadiran = lapAttEl.classList.contains('on');
-      const rapAttEl = document.getElementById('s-raport-kehadiran');
-      if (rapAttEl) db.settings.raportSertakanKehadiran = rapAttEl.classList.contains('on');
+      [
+        ['s-laporan-kehadiran', 'laporanSertakanKehadiran'],
+        ['s-laporan-jumlah-setoran', 'laporanSertakanJumlahSetoran'],
+        ['s-laporan-jumlah-kajian', 'laporanSertakanJumlahKajian'],
+        ['s-raport-kehadiran', 'raportSertakanKehadiran'],
+        ['s-raport-jumlah-setoran', 'raportSertakanJumlahSetoran'],
+        ['s-raport-jumlah-kajian', 'raportSertakanJumlahKajian']
+      ].forEach(([id, key]) => {
+        const el = document.getElementById(id);
+        if (el) db.settings[key] = el.classList.contains('on');
+      });
       db.settings.notifActive = document.getElementById('s-notif-active').classList.contains('on');
       db.settings.notifWali = document.getElementById('s-notif-wali').classList.contains('on');
       db.settings.notifUstadz = document.getElementById('s-notif-ustadz').classList.contains('on');
@@ -4823,7 +4890,7 @@ const Admin = (() => {
         if (el) db.settings.waAutoTrigger[key] = el.classList.contains('on');
       });
       if (!db.settings.waReportContent || typeof db.settings.waReportContent !== 'object') db.settings.waReportContent = {};
-      ['kehadiran', 'rincianSesi', 'hafalan', 'nilai', 'catatan'].forEach(key => {
+      ['kehadiran', 'rincianSesi', 'hafalan', 'jumlahSetoran', 'nilai', 'catatan'].forEach(key => {
         const el = document.getElementById('s-wa-c-' + key);
         if (el) db.settings.waReportContent[key] = el.classList.contains('on');
       });
@@ -5126,6 +5193,9 @@ const Admin = (() => {
               </label>
               <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
                 <input type="checkbox" id="test-wa-c-hafalan" ${contentFlags.hafalan ? 'checked' : ''}> Capaian &amp; Hafalan
+              </label>
+              <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
+                <input type="checkbox" id="test-wa-c-jumlahSetoran" ${contentFlags.jumlahSetoran ? 'checked' : ''}> Jumlah Setoran
               </label>
               <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
                 <input type="checkbox" id="test-wa-c-nilai" ${contentFlags.nilai ? 'checked' : ''}> Nilai
@@ -5450,7 +5520,7 @@ const Admin = (() => {
         };
       }
 
-      ['kehadiran', 'rincianSesi', 'hafalan', 'nilai', 'catatan'].forEach(key => {
+      ['kehadiran', 'rincianSesi', 'hafalan', 'jumlahSetoran', 'nilai', 'catatan'].forEach(key => {
         const cb = modal.querySelector('#test-wa-c-' + key);
         if (cb) cb.onchange = () => {
           contentFlags[key] = cb.checked;

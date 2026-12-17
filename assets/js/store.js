@@ -177,7 +177,8 @@ const Store = (() => {
       settings: {
         namaLembaga: 'Rumah Tahfidz Al-Hikmah', namaLembagaArab: '', alamat: 'Jl. Pendidikan No. 10, Jakarta', alamatArab: '',
         kota: '', kotaArab: '', jabatanPimpinan: 'Mudir / Kepala Lembaga', jabatanPimpinanArab: '', namaPimpinan: '', namaPimpinanArab: '', raportModel: 'model1', raportPaper: 'A4', raportMargin: { top: 10, right: 10, bottom: 10, left: 10 },
-        laporanSertakanKehadiran: true, raportSertakanKehadiran: true,
+        laporanSertakanKehadiran: true, laporanSertakanJumlahSetoran: true, laporanSertakanJumlahKajian: true,
+        raportSertakanKehadiran: true, raportSertakanJumlahSetoran: true, raportSertakanJumlahKajian: true,
         ujianMode: 'halaqah', halaqahUjian: [],
         tahunAjaran: '2025/2026', semester: 'Ganjil',
         standarPenilaian: 'A (90-100), B (80-89), C (70-79), D (<70)',
@@ -192,7 +193,7 @@ const Store = (() => {
         notifAbsensiWali: true, notifAbsensiPeriode: 'harian',
         waBridgeUrl: '', waBridgeKey: '', waAuto: false, liburLembaga: [],
         waAutoTrigger: { setoran: true, harian: false, mingguan: false, bulanan: false },
-        waReportContent: { kehadiran: true, rincianSesi: true, hafalan: true, nilai: true, catatan: true },
+        waReportContent: { kehadiran: true, rincianSesi: true, hafalan: true, jumlahSetoran: true, nilai: true, catatan: true },
         waAutoJam: '07:00'
       },
       users: [], santri: [], wali: [], ustadz: [], halaqah: [],
@@ -545,6 +546,7 @@ const Store = (() => {
       kehadiran: aktif('kehadiran', true),
       rincianSesi: aktif('rincianSesi', true),
       hafalan: aktif('hafalan', true),
+      jumlahSetoran: aktif('jumlahSetoran', true),
       nilai: aktif('nilai', true),
       catatan: aktif('catatan', true)
     };
@@ -950,7 +952,11 @@ const Store = (() => {
     settings.raportMargin = { top: normMm(rawRm.top), right: normMm(rawRm.right), bottom: normMm(rawRm.bottom), left: normMm(rawRm.left) };
     const normBool = (val, def = true) => (val === undefined || val === null ? def : (val === true || val === 1 || val === '1' || val === 'true'));
     settings.laporanSertakanKehadiran = normBool(settings.laporanSertakanKehadiran, true);
+    settings.laporanSertakanJumlahSetoran = normBool(settings.laporanSertakanJumlahSetoran, true);
+    settings.laporanSertakanJumlahKajian = normBool(settings.laporanSertakanJumlahKajian, true);
     settings.raportSertakanKehadiran = normBool(settings.raportSertakanKehadiran, true);
+    settings.raportSertakanJumlahSetoran = normBool(settings.raportSertakanJumlahSetoran, true);
+    settings.raportSertakanJumlahKajian = normBool(settings.raportSertakanJumlahKajian, true);
     settings.ujianMode = settings.ujianMode === 'khusus' ? 'khusus' : 'halaqah';
     settings.halaqahUjian = normalizeHalaqahUjian(settings.halaqahUjian);
     return settings;

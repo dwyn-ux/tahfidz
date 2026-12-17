@@ -66,6 +66,7 @@ function laporanDataForUser(array $user, array $filters): array {
     $selectedKelas = trim((string)($filters['kelas'] ?? ''));
     $selectedStatus = trim((string)($filters['status'] ?? ''));
     $santriIds = [];
+    $santriClassKeys = [];
     foreach ($allSantri as $santri) {
         $id = (string)($santri['id'] ?? '');
         if ($id === '' || ($selectedStatus !== '' && ($santri['status'] ?? '') !== $selectedStatus)) continue;
@@ -113,12 +114,22 @@ function laporanDataForUser(array $user, array $filters): array {
         if ($selectedTingkat !== '' && $tingkat !== $selectedTingkat) continue;
         if ($selectedKelas !== '' && ($selectedTingkat === '' || $kelas !== $selectedKelas)) continue;
         $santriIds[] = $id;
+        $santriClassKeys[$id] = $tingkat . '|' . $kelas;
     }
     if (!$santriIds) return [];
+
+    $setoranTypes = [];
+    if (featureEnabled($settings, 'tahsin')) $setoranTypes[] = 'tahsin';
+    if (featureEnabled($settings, 'ziyadah')) {
+        $setoranTypes[] = 'ziyadahBacaan';
+        $setoranTypes[] = 'ziyadahHafalan';
+    }
+    if (featureEnabled($settings, 'mutqin')) $setoranTypes[] = 'mutqin';
 
     if (NormalizedStore::isActive()) {
         $attendance = NormalizedStore::getReportRecords('kehadiran', $santriIds, $periodFrom, $periodTo);
         $gradeAverages = NormalizedStore::getReportGradeAverages($santriIds, $from !== '' ? $from : null, $from !== '' ? $to : null);
+        $setoranCounts = NormalizedStore::getReportSetoranCounts($santriIds, $periodFrom, $periodTo, $setoranTypes);
         $setoranRecords = $from !== ''
             ? array_merge(
                 NormalizedStore::getReportRecords('ziyadahHafalan', $santriIds, $from, $to),
@@ -130,6 +141,14 @@ function laporanDataForUser(array $user, array $filters): array {
         $inRange = static fn($record) => isset($idSet[$record['santriId'] ?? ''])
             && ($record['tanggal'] ?? '') >= $periodFrom && ($record['tanggal'] ?? '') <= $periodTo;
         $attendance = array_values(array_filter(getRecords('kehadiran'), $inRange));
+        $setoranCounts = [];
+        foreach ($setoranTypes as $type) {
+            foreach (getRecords($type) as $record) {
+                if (!$inRange($record)) continue;
+                $id = (string)($record['santriId'] ?? '');
+                $setoranCounts[$id] = ($setoranCounts[$id] ?? 0) + 1;
+            }
+        }
         $gradeAverages = ['period' => [], 'all' => []];
         foreach (['tahsin', 'ziyadahHafalan', 'mutqin'] as $type) {
             foreach (getRecords($type) as $record) {
@@ -151,6 +170,22 @@ function laporanDataForUser(array $user, array $filters): array {
         if ($from !== '') {
             foreach (['ziyadahHafalan', 'mutqin'] as $type) {
                 $setoranRecords = array_merge($setoranRecords, array_values(array_filter(getRecords($type), $inRange)));
+            }
+        }
+    }
+
+    $kajianCountsByClass = [];
+    if (featureEnabled($settings, 'talim')) {
+        foreach (getRecords('jurnalTalim') as $journal) {
+            $tgl = (string)($journal['tanggal'] ?? '');
+            if ($tgl < $periodFrom || $tgl > $periodTo) continue;
+            $keys = (isset($journal['kelasKeys']) && is_array($journal['kelasKeys']) && count($journal['kelasKeys']))
+                ? $journal['kelasKeys']
+                : ((!empty($journal['tingkat']) || !empty($journal['kelas']))
+                    ? [((string)($journal['tingkat'] ?? '')) . '|' . ((string)($journal['kelas'] ?? ''))]
+                    : []);
+            foreach (array_unique(array_filter($keys, 'is_string')) as $classKey) {
+                $kajianCountsByClass[$classKey] = ($kajianCountsByClass[$classKey] ?? 0) + 1;
             }
         }
     }
@@ -198,6 +233,9 @@ function laporanDataForUser(array $user, array $filters): array {
     foreach ($setoranRecords as $record) $setoranBySantri[(string)$record['santriId']][] = $record;
     foreach ($stats as $id => &$row) {
         $row['pct'] = $row['totalK'] ? (int)round($row['hadir'] * 100 / $row['totalK']) : 0;
+        $row['jumlahSetoran'] = (int)($setoranCounts[$id] ?? 0);
+        $classKey = $santriClassKeys[$id] ?? '';
+        $row['jumlahKajian'] = $classKey !== '' ? (int)($kajianCountsByClass[$classKey] ?? 0) : 0;
         $periodGrade = (int)($gradeAverages['period'][$id] ?? 0);
         $row['nilai'] = $periodGrade ?: (int)($gradeAverages['all'][$id] ?? 0);
         $records = $setoranBySantri[$id] ?? [];

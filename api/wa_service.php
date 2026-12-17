@@ -53,6 +53,7 @@ function waContentFlags(array $settings): array {
         'kehadiran' => isset($raw['kehadiran']) ? $aktif($raw['kehadiran']) : true,
         'rincianSesi' => isset($raw['rincianSesi']) ? $aktif($raw['rincianSesi']) : true,
         'hafalan' => isset($raw['hafalan']) ? $aktif($raw['hafalan']) : true,
+        'jumlahSetoran' => isset($raw['jumlahSetoran']) ? $aktif($raw['jumlahSetoran']) : true,
         'nilai' => isset($raw['nilai']) ? $aktif($raw['nilai']) : true,
         'catatan' => isset($raw['catatan']) ? $aktif($raw['catatan']) : true,
     ];
@@ -417,6 +418,7 @@ function waFormatMingguan(array $santri, array $rekap, array $periode, string $l
 
     $showKehadiran = $flags['kehadiran'] ?? true;
     $showHafalan = $flags['hafalan'] ?? true;
+    $showJumlahSetoran = $flags['jumlahSetoran'] ?? true;
     $showNilai = $flags['nilai'] ?? true;
     $showCatatan = $flags['catatan'] ?? true;
 
@@ -429,11 +431,15 @@ function waFormatMingguan(array $santri, array $rekap, array $periode, string $l
             . "Kehadiran       : {$pct}%";
     }
 
-    if ($showHafalan || $showNilai) {
+    if ($showHafalan || $showJumlahSetoran || $showNilai) {
         $hafalanLines = [];
-        if ($showHafalan) {
+        if ($showJumlahSetoran) {
             $hafalanLines[] = "Frekuensi Setor : {$frekStr}";
-            $hafalanLines[] = "Capaian Pekan   : {$capaianStr}";
+            if ($showHafalan) {
+                $hafalanLines[] = "Capaian Pekan   : {$capaianStr}";
+            }
+        }
+        if ($showHafalan) {
             $hafalanLines[] = "Posisi Awal : {$posAwalStr}";
             $hafalanLines[] = "Posisi Terakhir : {$posAkhirStr}";
         }
@@ -547,6 +553,7 @@ function waFormatBulanan(array $santri, array $rekap, array $periode, string $le
 
     $showKehadiran = $flags['kehadiran'] ?? true;
     $showHafalan = $flags['hafalan'] ?? true;
+    $showJumlahSetoran = $flags['jumlahSetoran'] ?? true;
     $showNilai = $flags['nilai'] ?? true;
     $showCatatan = $flags['catatan'] ?? true;
 
@@ -560,12 +567,16 @@ function waFormatBulanan(array $santri, array $rekap, array $periode, string $le
             . "Persentase      : {$pct}%";
     }
 
-    if ($showHafalan || $showNilai) {
+    if ($showHafalan || $showJumlahSetoran || $showNilai) {
         $hafalanLines = [];
-        if ($showHafalan) {
+        if ($showJumlahSetoran) {
             $hafalanLines[] = "Setoran Bulan Ini : {$hafalanBaruStr}";
+        }
+        if ($showHafalan) {
             $hafalanLines[] = "Posisi Awal       : {$posAwalStr}";
             $hafalanLines[] = "Posisi Terakhir   : {$posAkhirStr}";
+        }
+        if ($showJumlahSetoran) {
             $hafalanLines[] = "Total Akumulasi   : {$totalAkumulasi}";
         }
         if ($showNilai) {
