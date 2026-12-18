@@ -1259,6 +1259,115 @@ const Store = (() => {
   }
 
   function findTalimMapel(id) { return talimMapel().find(mapel => mapel.id === id) || null; }
+  function previewKajianMapelMigration({ fromTa, toTa, semester, mapelId }) {
+    if (!fromTa || !toTa || !semester || !mapelId) throw new Error('Pilih tahun asal, tahun tujuan, semester, dan mapel.');
+    if (fromTa === toTa) throw new Error('Tahun asal dan tujuan tidak boleh sama.');
+
+    const source = (db.raport || []).filter(r =>
+      r.tahunAjaran === fromTa &&
+      r.semester === semester &&
+      r.nilaiKajian &&
+      r.nilaiKajian[mapelId]
+    );
+    const conflicts = source.filter(r => (db.raport || []).some(t =>
+      t.santriId === r.santriId &&
+      t.tahunAjaran === toTa &&
+      t.semester === semester &&
+      t.nilaiKajian &&
+      t.nilaiKajian[mapelId]
+    ));
+
+    return {
+      count: source.length,
+      conflictCount: conflicts.length,
+      conflicts: conflicts.map(r => findSantri(r.santriId)?.nama || r.santriId),
+      sourceIds: source.map(r => r.id)
+    };
+  }
+
+  async function migrateKajianMapel({ fromTa, toTa, semester, mapelId }) {
+    const preview = previewKajianMapelMigration({ fromTa, toTa, semester, mapelId });
+    if (!preview.count) throw new Error('Tidak ada nilai mapel yang ditemukan pada periode asal.');
+    if (preview.conflictCount) throw new Error(`Ada ${preview.conflictCount} data tujuan yang sudah terisi. Proses dihentikan agar tidak menimpa nilai.`);
+
+    const rollback = snapshot({ raport: db.raport || [], settings: db.settings || {} });
+    try { localStorage.setItem('tahfidz_last_kajian_migration', JSON.stringify(rollback)); } catch (e) {}
+
+    const mapel = findTalimMapel(mapelId);
+    if (!mapel) throw new Error('Mapel Kajian tidak ditemukan.');
+
+    const sourceRows = (db.raport || []).filter(r =>
+      r.tahunAjaran === fromTa &&
+      r.semester === semester &&
+      r.nilaiKajian &&
+      r.nilaiKajian[mapelId]
+    );
+
+    sourceRows.forEach(source => {
+      const moved = source.nilaiKajian[mapelId];
+      let target = (db.raport || []).find(r =>
+        r.santriId === source.santriId &&
+        r.tahunAjaran === toTa &&
+        r.semester === semester
+      );
+      if (!target) {
+        target = {
+          id: uid('rp'),
+          santriId: source.santriId,
+          ustadzId: source.ustadzId || '',
+          tahunAjaran: toTa,
+          semester,
+          sikap: source.sikap || 'Baik',
+          catatan: source.catatan || '',
+          rekomendasi: source.rekomendasi || '',
+          nilaiKajian: {},
+          _created: Date.now()
+        };
+        db.raport.push(target);
+      }
+      if (!target.nilaiKajian || typeof target.nilaiKajian !== 'object') target.nilaiKajian = {};
+      target.nilaiKajian[mapelId] = snapshot(moved);
+      target._created = Date.now();
+
+      delete source.nilaiKajian[mapelId];
+      source._created = Date.now();
+      const hasOtherRaportData = !!(
+        source.catatan || source.rekomendasi ||
+        source.nilaiTahsin || source.nilaiTahfidz || Object.keys(source.nilaiKajian).length
+      );
+      if (!hasOtherRaportData) db.raport = (db.raport || []).filter(r => r.id !== source.id);
+    });
+
+    db.settings.tahunAjaran = toTa;
+    db.settings.tahunAjaranList = Array.isArray(db.settings.tahunAjaranList)
+      ? [...new Set([...db.settings.tahunAjaranList, fromTa, toTa])]
+      : [fromTa, toTa];
+    log(`Pindah nilai mapel ${mapel.nama}: ${fromTa} -> ${toTa}, ${semester}, ${preview.count} santri`);
+    invalidateDerivedDataCaches();
+    const saved = await save();
+    if (!saved) throw new Error('Perpindahan gagal disimpan ke server.');
+    return preview;
+  }
+
+  async function rollbackLastKajianMigration() {
+    let rollback;
+    try { rollback = JSON.parse(localStorage.getItem('tahfidz_last_kajian_migration') || 'null'); } catch (e) { rollback = null; }
+    if (!rollback || !Array.isArray(rollback.raport)) throw new Error('Tidak ada riwayat perpindahan yang dapat dibatalkan.');
+
+    db.raport = snapshot(rollback.raport);
+    if (rollback.settings) {
+      db.settings.tahunAjaran = rollback.settings.tahunAjaran;
+      if (Array.isArray(rollback.settings.tahunAjaranList)) {
+        db.settings.tahunAjaranList = snapshot(rollback.settings.tahunAjaranList);
+      }
+    }
+    log('Batalkan perpindahan nilai mapel Kajian terakhir');
+    invalidateDerivedDataCaches();
+    const saved = await save();
+    if (!saved) throw new Error('Rollback gagal disimpan ke server.');
+    localStorage.removeItem('tahfidz_last_kajian_migration');
+    return true;
+  }
   function talimClassKey(tingkat, kelas) { return `${tingkat || ''}|${kelas || ''}`; }
 
   function talimClassFromKey(key) {
@@ -2166,7 +2275,7 @@ const Store = (() => {
     tingkatOptions, kelasOptions, tingkatForSantri, kelasForSantri, normalizeSantriEducation, kelasLabel, educationLabel,
     simpanTingkat, hapusTingkat, simpanKelas, hapusKelas, tingkatAda, kelasDipakaiDiTalim, jumlahSantriKelas, naturalKelasSort,
     murobbiKelasMap, murobbiUntukKelas, murobbiUntukSantri, isMurobbiUstadz, raportMenuAllowed, simpanMurobbiKelas, hapusMurobbiKelas,
-    uploadKitab, talimMapel, findTalimMapel, talimClassKey, talimClassFromKey, talimClassLabel, talimAssignmentsForUstadz, talimTeachersForSantriMapel, talimMalamSettings, jurnalTalimForSantri, capaianDariJurnal, resolveCapaian, TALIM_SESI, TALIM_SESI_ALIASES, isTalimSesi, search,
+    uploadKitab, talimMapel, findTalimMapel, previewKajianMapelMigration, migrateKajianMapel, rollbackLastKajianMigration, talimClassKey, talimClassFromKey, talimClassLabel, talimAssignmentsForUstadz, talimTeachersForSantriMapel, talimMalamSettings, jurnalTalimForSantri, capaianDariJurnal, resolveCapaian, TALIM_SESI, TALIM_SESI_ALIASES, isTalimSesi, search,
     waSend, waLog, waReady, waAutoEnabled, waSendWali, waNomorWali, waCleanPhone, healWaliRelations, waStatus, waQrDataUrl, waLogServer,
     waAutoTriggerSettings, waReportContentSettings, waAutoHour, waAutoReminder, waQueueStatus, waStopQueue, waLogout, waPreviewTest, waSendTestRecap, waAbsensiMessage,
     lastZiyadah, lastHafalan, totalHafalanSantri, totalMurojaahSantri, avgNilai, kehadiranBulan, kehadiranRentang, dedupeKehadiran,

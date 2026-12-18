@@ -1681,8 +1681,12 @@ function exportLaporanExcel(filters) {
     const saved = Store.raportFor(s.id, state.tahunAjaran, state.semester);
     const ujianNilai = Store.ujianNilaiFor(s.id, state.tahunAjaran, state.semester);
     const savedKajian = (saved && saved.nilaiKajian && typeof saved.nilaiKajian === 'object') ? saved.nilaiKajian : {};
+    const hasMasterMapel = !!(Store.talimMapel && Store.talimMapel().length);
+    const isActiveMapelId = id => !hasMasterMapel || !Store.findTalimMapel || !!Store.findTalimMapel(id);
     const kajianByMapel = new Map();
     talimJournals.forEach(j => {
+      // Abaikan jurnal yang mapelId-nya sudah dihapus dari pengaturan mapel
+      if (j.mapelId && !isActiveMapelId(j.mapelId)) return;
       const key = j.mapelId || j.mapel || j.judulKitab || 'kajian';
       if (!kajianByMapel.has(key)) kajianByMapel.set(key, []);
       kajianByMapel.get(key).push(j);
@@ -1700,8 +1704,9 @@ function exportLaporanExcel(filters) {
         });
       }
     }
-    // Include any saved Materi Kajian subjects even if journals were cleared/moved
+    // Sertakan nilai kajian tersimpan hanya jika mapel masih aktif di pengaturan
     Object.keys(savedKajian).forEach(key => {
+      if (!isActiveMapelId(key)) return;
       if (!kajianByMapel.has(key)) kajianByMapel.set(key, []);
     });
     const kajianItems = [...kajianByMapel.entries()].map(([key, list]) => {
@@ -1709,13 +1714,15 @@ function exportLaporanExcel(filters) {
       const last = list[list.length - 1] || {};
       const savedEntry = savedKajian[key];
       const mapelObj = Store.findTalimMapel ? Store.findTalimMapel(key) : null;
-      const mapelName = (savedEntry && typeof savedEntry === 'object' && savedEntry.mapel)
-        || last.mapel || (mapelObj && mapelObj.nama) || key;
+      const mapelName = (mapelObj && mapelObj.nama)
+        || (savedEntry && typeof savedEntry === 'object' && savedEntry.mapel)
+        || last.mapel || key;
       const mapelNameArab = (mapelObj && mapelObj.namaArab)
         || (savedEntry && typeof savedEntry === 'object' && savedEntry.mapelArab)
         || last.mapelArab || '';
-      const kitabName = (savedEntry && typeof savedEntry === 'object' && savedEntry.kitab)
-        || last.judulKitab || (mapelObj && mapelObj.kitabNama) || '';
+      const kitabName = (mapelObj && mapelObj.kitabNama)
+        || (savedEntry && typeof savedEntry === 'object' && savedEntry.kitab)
+        || last.judulKitab || '';
       const generated = Store.capaianDariJurnal(list);
       const resolved = Store.resolveCapaian(savedEntry, generated);
       const hasCustomCapaian = resolved.isManual;
@@ -1905,26 +1912,18 @@ function exportLaporanExcel(filters) {
         predAr: mAvg ? raportPredikat(mAvg, 'model3') : ''
       });
     }
-    const formatUjianSub = (u) => {
-      const parts = [];
-      if (u.kesalahan) parts.push(`Kesalahan: ${u.kesalahan}`);
-      if (u.catatan) parts.push(u.catatan);
-      return parts.join(' · ');
-    };
     const pushUjianRow = (u, idName, arName, defaultCap, defaultCapAr) => {
-      if (!u || (!u.nilai && !u.materi && !u.kesalahan)) return;
+      if (!u || (!u.nilai && !u.materi)) return;
       const val = u.nilai || 0;
       const cap = u.materi || (u.halaqahUjianNama ? `Ujian Akhir · ${u.halaqahUjianNama}` : defaultCap);
       const capAr = u.materiArab || (u.materi ? u.materi : defaultCapAr);
-      const arSubParts = [];
-      if (u.kesalahanArab || u.kesalahan) arSubParts.push(`الأخطاء: ${u.kesalahanArab || u.kesalahan}`);
       progRows.push({
         idName,
         arName,
         idCap: cap,
         arCap: capAr,
-        idSub: formatUjianSub(u),
-        arSub: arSubParts.join(' · '),
+        idSub: u.catatan || '',
+        arSub: '',
         nilai: val,
         nilaiAr: val ? toArabicDigits(val) : '',
         pred: raportPredikat(val, model),
@@ -3004,10 +3003,9 @@ function exportLaporanExcel(filters) {
         const u = info.ujianTahsin;
         lines.push(`• Nilai Ujian Tahsin: ${u.materi || 'Ujian Akhir Tahsin'} | Nilai: ${u.nilai || '-'} (${raportPredikat(u.nilai || 0)})`);
       }
-      if (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi || info.ujianTahfidz.kesalahan)) {
+      if (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi)) {
         const u = info.ujianTahfidz;
-        const kesPart = u.kesalahan ? ` · Kesalahan: ${u.kesalahan}` : '';
-        lines.push(`• Tahfidz: ${u.materi || 'Ujian Akhir Tahfidz'}${kesPart} | Nilai: ${u.nilai || '-'} (${raportPredikat(u.nilai || 0)})`);
+        lines.push(`• Tahfidz: ${u.materi || 'Ujian Akhir Tahfidz'} | Nilai: ${u.nilai || '-'} (${raportPredikat(u.nilai || 0)})`);
       }
       if (Store.hasFeature('talim') && info.kajianItems.length) {
         info.kajianItems.forEach(k => {
@@ -3173,10 +3171,10 @@ function exportLaporanExcel(filters) {
           const sub = u.catatan || '';
           progRows.push(['Nilai Ujian Tahsin', sub ? `${cap}\n${sub}` : cap, String(u.nilai || '-'), raportPredikat(u.nilai || 0)]);
         }
-        if (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi || info.ujianTahfidz.kesalahan)) {
+        if (info.ujianTahfidz && (info.ujianTahfidz.nilai || info.ujianTahfidz.materi)) {
           const u = info.ujianTahfidz;
           const cap = u.materi || (u.halaqahUjianNama ? `Ujian Akhir · ${u.halaqahUjianNama}` : 'Ujian Akhir Tahfidz');
-          const sub = [u.kesalahan ? `Kesalahan: ${u.kesalahan}` : '', u.catatan || ''].filter(Boolean).join(' · ');
+          const sub = u.catatan || '';
           progRows.push(['Tahfidz', sub ? `${cap}\n${sub}` : cap, String(u.nilai || '-'), raportPredikat(u.nilai || 0)]);
         }
         if (Store.hasFeature('talim')) {

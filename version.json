@@ -1,5 +1,5 @@
 {
-    "hash": "c7c0135",
-    "message": "fix: cek nilai ujian tahsin per santri berdasarkan kepemilikan tahsin",
-    "date": "2026-12-03T20:58:18+07:00"
+    "hash": "a0b71ae",
+    "message": "feat: monitoring pengisian nilai & capaian per kelas, pesan jelas saat WAF hosting membalas HTML",
+    "date": "2026-12-17T12:56:35+07:00"
 }

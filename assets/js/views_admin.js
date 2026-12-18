@@ -4560,6 +4560,8 @@ const Admin = (() => {
           <div class="section-title" style="margin:0">Data</div>
           <div class="row" style="margin-left:auto">
             <button class="clay-btn ghost" id="btn-backup"> Backup Database</button>
+            <button class="clay-btn secondary" id="btn-migrate-kajian">Pindah Nilai Mapel</button>
+            <button class="clay-btn ghost" id="btn-rollback-kajian">Batalkan Pindah Terakhir</button>
             <button class="clay-btn danger" id="btn-reset">Reset Data Demo</button>
           </div>
         </div>
@@ -5068,6 +5070,117 @@ const Admin = (() => {
       URL.revokeObjectURL(url);
       Store.addNotif(Store.getSession().userId, 'admin', 'Backup database dilakukan');
       UI.toast('Backup berhasil', 'success');
+    };
+    document.getElementById('btn-migrate-kajian').onclick = () => {
+      const mapels = Store.talimMapel();
+      if (!mapels.length) {
+        UI.toast('Belum ada mapel Kajian', 'error');
+        return;
+      }
+      const taList = [...new Set([...(db.tahunAjaran || []), ...((db.settings && db.settings.tahunAjaranList) || []), '2025/2026', '2026/2027'])].filter(Boolean);
+      const semList = [...new Set([...(db.semester || []), 'Ganjil', 'Genap'])].filter(Boolean);
+
+      const modal = UI.openModal({
+        title: 'Pindah Nilai Mapel Kajian',
+        sub: 'Pindahkan satu mapel dari satu periode ke periode lain',
+        cls: 'modal-md',
+        bodyHTML: `
+          <div class="muted" style="font-size:12.5px;margin-bottom:10px">
+            Aksi ini hanya memindahkan nilai dan capaian satu mapel. Data mapel lain pada record raport tetap tidak berubah.
+          </div>
+          <div class="row" style="gap:10px;flex-wrap:wrap">
+            <div style="flex:1;min-width:150px">${UI.field('Mapel', `<select class="clay-select" id="mig-mapel">${UI.optionsFromList(mapels, 'id', 'nama', mapels[0]?.id)}</select>`)}</div>
+            <div style="flex:1;min-width:130px">${UI.field('Semester', `<select class="clay-select" id="mig-sem">${UI.optionsFromList(semList.map(v => ({ v, l: v })), 'v', 'l', db.settings?.semester || 'Ganjil')}</select>`)}</div>
+          </div>
+          <div class="row" style="gap:10px;flex-wrap:wrap">
+            <div style="flex:1;min-width:150px">${UI.field('Tahun Asal', `<select class="clay-select" id="mig-from">${UI.optionsFromList(taList.map(v => ({ v, l: v })), 'v', 'l', '2025/2026')}</select>`)}</div>
+            <div style="flex:1;min-width:150px">${UI.field('Tahun Tujuan', `<select class="clay-select" id="mig-to">${UI.optionsFromList(taList.map(v => ({ v, l: v })), 'v', 'l', '2026/2027')}</select>`)}</div>
+          </div>
+          <div class="clay-card pad-sm" id="mig-preview" style="margin-top:10px">
+            <div class="muted">Pilih data, lalu jalankan pratinjau.</div>
+          </div>
+        `,
+        actions: [
+          { label: 'Batal', cls: 'ghost', onClick: (m, c) => c() },
+          { label: 'Pratinjau', cls: 'secondary', onClick: (m, c) => {
+            try {
+              const preview = Store.previewKajianMapelMigration({
+                fromTa: m.querySelector('#mig-from').value,
+                toTa: m.querySelector('#mig-to').value,
+                semester: m.querySelector('#mig-sem').value,
+                mapelId: m.querySelector('#mig-mapel').value
+              });
+              const previewEl = m.querySelector('#mig-preview');
+              if (!preview.count) {
+                previewEl.innerHTML = '<div class="muted">Tidak ada nilai mapel pada periode asal.</div>';
+              } else if (preview.conflictCount) {
+                previewEl.innerHTML = `<div style="color:#b91c1c;font-weight:700">${preview.conflictCount} dari ${preview.count} santri sudah memiliki nilai mapel ini pada tujuan.</div><div class="muted" style="margin-top:6px">Proses dihentikan agar tidak menimpa: ${UI.esc(preview.conflicts.slice(0, 8).join(', '))}${preview.conflicts.length > 8 ? '...' : ''}</div>`;
+              } else {
+                previewEl.innerHTML = `<div style="color:#16a34a;font-weight:700">${preview.count} record siap dipindahkan.</div><div class="muted" style="margin-top:6px">Tidak ditemukan konflik pada periode tujuan.</div>`;
+              }
+            } catch (e) {
+              m.querySelector('#mig-preview').innerHTML = `<div style="color:#b91c1c">${UI.esc(e.message || 'Gagal membuat pratinjau')}</div>`;
+            }
+          } },
+          { label: 'Pindahkan Sekarang', cls: 'primary', onClick: async (m, c) => {
+            let preview;
+            try {
+              preview = Store.previewKajianMapelMigration({
+                fromTa: m.querySelector('#mig-from').value,
+                toTa: m.querySelector('#mig-to').value,
+                semester: m.querySelector('#mig-sem').value,
+                mapelId: m.querySelector('#mig-mapel').value
+              });
+            } catch (e) {
+              UI.toast(e.message || 'Pilihan perpindahan tidak valid', 'error');
+              return;
+            }
+            if (!preview.count) { UI.toast('Tidak ada nilai mapel pada periode asal', 'error'); return; }
+            if (preview.conflictCount) { UI.toast(`Ada ${preview.conflictCount} konflik pada periode tujuan`, 'error'); return; }
+
+            const mapel = Store.findTalimMapel(m.querySelector('#mig-mapel').value);
+            UI.confirmDialog(
+              'Pindahkan Nilai Mapel',
+              `Pindahkan ${preview.count} nilai <b>${UI.esc(mapel?.nama || 'mapel')}</b> dari <b>${UI.esc(m.querySelector('#mig-from').value)}</b> ke <b>${UI.esc(m.querySelector('#mig-to').value)}</b> semester <b>${UI.esc(m.querySelector('#mig-sem').value)}</b>? Backup database akan diunduh sebelum proses.`,
+              async () => {
+                const data = JSON.stringify(Store.get());
+                const blob = new Blob([data], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'tahfidzku_backup_before_kajian_migration_' + Store.todayStr() + '.json';
+                a.click();
+                URL.revokeObjectURL(url);
+
+                try {
+                  const result = await Store.migrateKajianMapel({
+                    fromTa: m.querySelector('#mig-from').value,
+                    toTa: m.querySelector('#mig-to').value,
+                    semester: m.querySelector('#mig-sem').value,
+                    mapelId: m.querySelector('#mig-mapel').value
+                  });
+                  c();
+                  UI.toast(`${result.count} nilai mapel berhasil dipindahkan`, 'success');
+                  App.start();
+                } catch (e) {
+                  UI.toast(e.message || 'Perpindahan gagal', 'error');
+                }
+              }
+            );
+          } }
+        ]
+      });
+    };
+    document.getElementById('btn-rollback-kajian').onclick = () => {
+      UI.confirmDialog('Batalkan Pindah Nilai', 'Kembalikan seluruh record raport dan tahun ajaran aktif ke keadaan sebelum perpindahan terakhir?', async () => {
+        try {
+          await Store.rollbackLastKajianMigration();
+          UI.toast('Perpindahan terakhir berhasil dibatalkan', 'success');
+          App.start();
+        } catch (e) {
+          UI.toast(e.message || 'Rollback gagal', 'error');
+        }
+      });
     };
     document.getElementById('btn-reset').onclick = () => {
       UI.confirmDialog('Reset Data', 'Seluruh data akan dikembalikan ke demo awal.', () => {
