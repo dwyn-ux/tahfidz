@@ -2075,7 +2075,7 @@ function exportLaporanExcel(filters) {
       instAddrAr: addrAr,
       tglTtd: tglTtdId,
       tglTtdAr: tglTtdAr,
-      titleId: 'RAPORT HASIL BELAJAR TAHFIDZ AL-QUR’AN',
+      titleId: 'RAPORT HASIL BELAJAR DAN TAHFIDZ AL-QUR’AN',
       titleAr: 'كشف نتائج دراسة وتحفيظ القرآن الكريم',
       metaPairs,
       progRows,
@@ -2962,7 +2962,7 @@ function exportLaporanExcel(filters) {
       }
 
       const lines = [
-        `*RAPORT HASIL BELAJAR TAHFIDZ AL-QUR'AN*`,
+        `*RAPORT HASIL BELAJAR DAN TAHFIDZ AL-QUR'AN*`,
         `*${d.instName}*`,
         `Tahun Ajaran: ${state.tahunAjaran} (${state.semester})`,
         `Periode: ${UI.fmtDate(state.dari)} s.d. ${UI.fmtDate(state.sampai)}`,
