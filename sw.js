@@ -2,7 +2,7 @@
    Tahfidzku — Service Worker (PWA & Offline & Notifications)
    ============================================================ */
 
-const CACHE_NAME = 'tahfidzku-cache-v23';
+const CACHE_NAME = 'tahfidzku-cache-v24';
 const CORE_ASSETS = [
   './',
   './index.html',
