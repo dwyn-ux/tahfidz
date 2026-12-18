@@ -2408,7 +2408,7 @@ function exportLaporanExcel(filters) {
           .rp-meta { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 9pt; color: #000; }
           .rp-rtl .rp-meta { font-size: 10pt; }
           .rp-meta td { padding: 2px 4px; vertical-align: top; color: #000; }
-          .rp-ar-lbl { font-family: 'Amiri', 'Traditional Arabic', serif; font-size: 9pt; font-weight: 400; color: #222; line-height: 1.25; }
+          .rp-ar-lbl { font-family: 'Amiri', 'Traditional Arabic', serif; font-size: 9pt; font-weight: 400; color: #222; line-height: 1.25; text-align: left; }
           .rp-sec { font-size: 9.5pt; font-weight: 700; margin: 8px 0 4px; color: #000; page-break-after: avoid; break-after: avoid; }
           .rp-rtl .rp-sec { font-size: 11pt; }
           .rp-sec-bi { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -2554,7 +2554,7 @@ function exportLaporanExcel(filters) {
         .rp-preview-card .rp-meta { width:100%; border-collapse:collapse; font-size:13px; margin-bottom:12px; color:#000; }
         .rp-preview-card .rp-rtl .rp-meta { font-size:14.5px; }
         .rp-preview-card .rp-meta td { padding:3px 6px; vertical-align:top; color:#000; }
-        .rp-preview-card .rp-ar-lbl { font-family:'Amiri','Traditional Arabic',serif; font-size:12.5px; font-weight:400; color:#222; line-height:1.3; }
+        .rp-preview-card .rp-ar-lbl { font-family:'Amiri','Traditional Arabic',serif; font-size:12.5px; font-weight:400; color:#222; line-height:1.3; text-align:left; }
         .rp-preview-card .rp-sec { font-size:13.5px; font-weight:700; margin:12px 0 6px; color:#000; }
         .rp-preview-card .rp-rtl .rp-sec { font-size:15.5px; }
         .rp-preview-card .rp-sec-bi { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
