@@ -4,7 +4,6 @@
  * All requests: /api/index.php?action=...
  */
 require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/wa_service.php';
 require_once __DIR__ . '/report_service.php';
 
 $action = $_GET['action'] ?? '';
@@ -425,130 +424,6 @@ switch ($action) {
             syncAttendanceWaliNotifications();
         }
         send(['ok' => true]);
-        break;
-
-    /* ---------------- WHATSAPP BRIDGE (proksi) ----------------
-       Browser tidak pernah melihat waBridgeKey: bridge hanya hidup di jaringan
-       internal, jadi permintaannya diteruskan server yang holding kredensial.
-      Ustadz pun tetap bisa mengirim laporan ke wali tanpa memegang kunci. */
-    case 'wa':
-        $waUser = requireAuth();
-        $waIsAdmin = ($waUser['role'] ?? '') === 'admin';
-        $waOp = $_GET['op'] ?? 'status';
-        if (!in_array($waOp, ['status', 'qr', 'send', 'log', 'logout'], true)) err('Unknown wa op', 400);
-        // Cek koneksi, QR, dan logout hanya untuk admin.
-        if ($waOp !== 'send' && !$waIsAdmin) err('Method not allowed', 403);
-
-        $waSettings = getSettings();
-        if (!featureEnabled($waSettings, 'whatsapp')) {
-            err('Modul WhatsApp Otomatis belum diaktifkan.', 403);
-        }
-
-        // Log pengiriman dibaca dari database, bukan dari bridge, karena
-        // bridge tidak menyimpan riwayat (hanya antrean). Bridge pun belum
-        // tentu dikonfigurasi, jadi op ini tidak boleh bergantung padanya.
-        if ($waOp === 'log') {
-            $rows = getRecords('logWa');
-            usort($rows, fn($a, $b) => strcmp((string)($b['tanggal'] ?? ''), (string)($a['tanggal'] ?? '')));
-            send(['ok' => true, 'data' => array_slice($rows, 0, 100)]);
-        }
-
-        $waUrl = rtrim((string)($waSettings['waBridgeUrl'] ?? ''), '/');
-        $waKey = (string)($waSettings['waBridgeKey'] ?? '');
-        if (!$waUrl) err('WA bridge belum diatur (Settings → WhatsApp).', 400);
-        if (!$waKey) err('Key WA bridge belum diatur (Settings → WhatsApp).', 400);
-
-        $to = null;
-        $message = null;
-        if ($waOp === 'send') {
-            $waBody = body();
-            $to = trim((string)($waBody['to'] ?? ''));
-            $message = trim((string)($waBody['message'] ?? ''));
-            // Ustadz hanya boleh mengirim lewat jalur laporan otomatis.
-            if (!$waIsAdmin && !waAutoEnabled($waSettings)) err('WhatsApp Otomatis sedang nonaktif.', 409);
-            if (!$to || !$message) err('to & message required', 400);
-        }
-
-        $waPath = '/status';
-        if ($waOp === 'qr') $waPath = '/qr';
-        elseif ($waOp === 'send') $waPath = '/send';
-        elseif ($waOp === 'queue') $waPath = '/queue';
-        elseif ($waOp === 'stop') $waPath = '/stop';
-        elseif ($waOp === 'logout') $waPath = '/logout';
-
-        $waPayload = null;
-        if ($waOp === 'send') {
-            $waPayload = json_encode(['to' => $to, 'message' => $message]);
-        } elseif ($waOp === 'stop') {
-            $waPayload = json_encode(['stop' => true]);
-        } elseif ($waOp === 'logout') {
-            $waPayload = json_encode(['logout' => true]);
-        }
-        $r = waBridgeCall($waUrl, $waKey, $waPath, $waPayload);
-
-        if ($waOp === 'qr') {
-            if (!$r['ok']) err($r['detail'] ?: ('Bridge menjawab HTTP ' . $r['status']), $r['status'] ?: 502);
-            if (isset($r['data']) && is_array($r['data'])) {
-                err('QR Code belum siap atau sedang diperbarui. Silakan coba beberapa detik lagi.', 503);
-            }
-            header('Content-Type: image/png');
-            header('Cache-Control: no-store');
-            http_response_code(200);
-            echo $r['body'];
-            exit;
-        }
-        if ($waOp === 'status' || $waOp === 'queue' || $waOp === 'stop' || $waOp === 'logout') {
-            send(['ok' => $r['ok'], 'status' => $r['status'], 'data' => $r['data'], 'detail' => $r['detail']]);
-        }
-        send(['ok' => $r['ok'], 'status' => $r['status'], 'detail' => $r['detail']]);
-        break;
-
-    /* ---------------- WHATSAPP REMINDER (cron) ----------------
-       Pemicu terjadwal (rekap harian/mingguan/bulanan) dijalankan di server
-       supaya bisa dipanggil cron tanpa browser terbuka, dan penanda "sudah
-       terkirim" tersimpan di database sehingga cron dan aplikasi yang dibuka
-       manual tidak mengirim pesan yang sama dua kali.
-       Contoh (cron harian):
-         curl -H "Authorization: Bearer <TOKEN_ADMIN>" \
-              "https://domain-anda.com/api/index.php?action=wa_auto_reminder" */
-    case 'wa_auto_reminder':
-        $waUser = requireAuth();
-        if (!featureEnabled(getSettings(), 'whatsapp')) err('Modul WhatsApp Otomatis belum diaktifkan.', 403);
-        // Hanya admin/ustadz yang boleh memicu pengiriman massal; wali
-        // hanya boleh menerima laporan.
-        if (!in_array($waUser['role'] ?? '', ['admin', 'ustadz'], true)) {
-            err('Method not allowed', 403);
-        }
-        NormalizedStore::ensureUpgrade();
-        $waReminder = waJalankanReminder();
-        send($waReminder);
-        break;
-
-    case 'wa_preview_test':
-        $waUser = requireAuth();
-        if (!featureEnabled(getSettings(), 'whatsapp')) err('Modul WhatsApp Otomatis belum diaktifkan.', 403);
-        if (!in_array($waUser['role'] ?? '', ['admin', 'ustadz'], true)) {
-            err('Method not allowed', 403);
-        }
-        NormalizedStore::ensureUpgrade();
-        require_once __DIR__ . '/wa_service.php';
-        $input = json_decode(file_get_contents('php://input'), true) ?: $_GET;
-        $res = waPreviewRekap($input);
-        send($res);
-        break;
-
-    case 'wa_send_test_recap':
-        $waUser = requireAuth();
-        if (!featureEnabled(getSettings(), 'whatsapp')) err('Modul WhatsApp Otomatis belum diaktifkan.', 403);
-        if (!in_array($waUser['role'] ?? '', ['admin', 'ustadz'], true)) {
-            err('Method not allowed', 403);
-        }
-        NormalizedStore::ensureUpgrade();
-        require_once __DIR__ . '/wa_service.php';
-        $input = json_decode(file_get_contents('php://input'), true);
-        if (!is_array($input)) err('Invalid payload', 400);
-        $res = waKirimTestRekap($input);
-        send($res);
         break;
 
     /* ---------------- UPLOAD KITAB (admin) ---------------- */

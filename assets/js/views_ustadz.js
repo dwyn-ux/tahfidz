@@ -37,8 +37,7 @@ const Ustadz = (() => {
     return (s && s.role === 'admin') ? { role: 'admin', scope: 'all' } : { role: 'ustadz', scope: 'saya' };
   }
 
-  // Saat WA otomatis dimatikan, penyimpanan tidak perlu memunculkan toast
-  // pengiriman apa pun. Ustadz cukup menerima konfirmasi "Tersimpan".
+  // Template teks laporan setoran untuk tombol WhatsApp manual.
   function formatPesanSetoranWA({ santri, awal, hingga, jumlah, nilai, keterangan, tanggal }) {
     const d = Store.get();
     const lembaga = (d.settings && d.settings.namaLembaga ? d.settings.namaLembaga.trim().toUpperCase() : "PONDOK PESANTREN ASH-SHIDDIQ");
@@ -89,17 +88,16 @@ ${laporanBlock}
 Demikian Laporan Tahfidz Al-Qur'an kami sampaikan semoga menjadi Investasi Akhirat Keluarga kelak. Amiin`;
   }
 
+  // Manual: tawarkan membuka WhatsApp dengan teks laporan yang sudah terisi
+  // (tidak ada pengiriman otomatis/bridge lagi).
   function waReport(santriId, message) {
     try {
-      if (!Store.hasFeature('whatsapp')) return Promise.resolve(false);
-      const tr = Store.waAutoTriggerSettings();
-      if (!tr.setoran) return Promise.resolve(false);
-      if (!Store.waAutoEnabled()) return Promise.resolve(false);
-      return Store.waSendWali(santriId, message).then(ok => {
-        UI.toast(ok ? 'WA terkirim ke wali ✓' : 'WA gagal dikirim ke wali (cek Log WhatsApp di Admin)', ok ? 'success' : 'error');
-      }).catch(err => {
-        console.warn('waReport error:', err);
+      const nomor = Store.waNomorWali(santriId);
+      if (!nomor) return Promise.resolve(false);
+      UI.confirmDialog('Kirim laporan via WhatsApp?', 'WhatsApp akan dibuka dengan teks laporan berikut untuk nomor wali ' + nomor + '. Anda tetap menekan tombol kirim di WhatsApp.\n\n' + String(message || '').slice(0, 800), () => {
+        Store.waKirimManual(santriId, message);
       });
+      return Promise.resolve(true);
     } catch (e) {
       console.warn('waReport catch:', e);
       return Promise.resolve(false);

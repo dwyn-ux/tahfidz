@@ -71,7 +71,7 @@ const Store = (() => {
     exportExcel: true,
     portalWali: false,
     notifikasi: true,
-    whatsapp: false,
+    whatsapp: true,
     quran: true,
     spp: false
   };
@@ -190,10 +190,8 @@ const Store = (() => {
         juzOrder: [30,29,28,27,26,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25],
         notifActive: true, notifMaxPerDay: 3, notifWali: true, notifUstadz: true,
         notifAbsensiWali: true, notifAbsensiPeriode: 'harian',
-        waBridgeUrl: '', waBridgeKey: '', waAuto: false, liburLembaga: [],
-        waAutoTrigger: { setoran: true, harian: false, mingguan: false, bulanan: false },
-        waReportContent: { kehadiran: true, rincianSesi: true, hafalan: true, nilai: true, catatan: true },
-        waAutoJam: '07:00'
+        liburLembaga: [],
+        waReportContent: { kehadiran: true, rincianSesi: true, hafalan: true, nilai: true, catatan: true }
       },
       users: [], santri: [], wali: [], ustadz: [], halaqah: [],
       tingkat: DEFAULT_TINGKAT.slice(), kelas: [],
@@ -358,7 +356,7 @@ const Store = (() => {
     return Object.keys(records).length || changes.settings || changes.users ? changes : null;
   }
 
-  // Setiap percobaan pengiriman dicatat ke db.logWa (queued/skipped/error).
+  // Setiap pembukaan WhatsApp manual dicatat ke db.logWa (opened/skipped).
   function waLog(entry) {
     if (!db.logWa) db.logWa = [];
     db.logWa.unshift(Object.assign({ id: uid('wa'), tanggal: nowISO(), message: entry.message ? String(entry.message).slice(0, 150) : '' }, entry));
@@ -366,61 +364,26 @@ const Store = (() => {
     save();
   }
 
-  // Kirim pesan WhatsApp lewat API, bukan langsung ke bridge. Kredensial bridge
-  // hanya dipegang server sehingga ustadz (dan wali) tidak pernah melihat kunci,
-  // dan mereka tetap bisa mengirim laporan ke wali.
-  function waSend(to, message) {
-    if (!to) { waLog({ to: null, status: 'skipped', detail: 'Nomor tujuan kosong' }); return Promise.resolve(false); }
-    if (!message) { waLog({ to, status: 'skipped', detail: 'Pesan kosong' }); return Promise.resolve(false); }
-    return api('wa&op=send', { method: 'POST', body: { to, message } }).then(r => {
-      const detail = (r && r.detail) || 'Pesan masuk antrian bridge.';
-      waLog({ to, status: r && r.ok ? 'queued' : 'error', detail, message });
-      return !!(r && r.ok);
-    }).catch(e => {
-      waLog({ to, status: 'error', detail: 'Gagal: ' + (e && e.message || e), message });
+  // ---- WhatsApp manual (template): tidak ada pengiriman otomatis/bridge.
+  // Tombol di aplikasi membuka wa.me dengan teks laporan yang sudah terisi;
+  // pengguna tetap menekan kirim sendiri di WhatsApp.
+  function waLink(phone, message) {
+    const n = waCleanPhone(phone);
+    return n ? 'https://wa.me/' + n + '?text=' + encodeURIComponent(message || '') : '';
+  }
+  function waBukaNomor(phone, message) {
+    const nomor = waCleanPhone(phone);
+    if (!nomor || !String(message || '').trim()) {
+      waLog({ to: nomor || null, status: 'skipped', detail: 'Nomor WA kosong atau pesan kosong', message });
       return false;
-    });
+    }
+    waLog({ to: nomor, status: 'opened', detail: 'Dibuka manual via tombol WhatsApp', message });
+    window.open(waLink(nomor, message), '_blank', 'noopener');
+    return true;
   }
-
-  // Status koneksi bridge untuk ditampilkan di Settings (khusus admin).
-  function waStatus() {
-    return api('wa&op=status').then(r => (r && r.data) || null);
+  function waKirimManual(santriId, message) {
+    return waBukaNomor(waNomorWali(santriId), message);
   }
-
-  // Log WA versi server (terbaru). Log juga ditulis server saat cron atau
-  // rekap terjadwal berjalan, jadi panel Log WhatsApp perlu mengambilnya
-  // langsung dari server, bukan dari salinan di browser.
-  function waLogServer() {
-    return api('wa&op=log').then(r => (r && r.data) || null).catch(() => null);
-  }
-
-  // QR pairing juga lewat API (endpoint itu butuh Authorization header), lalu
-  // dikembalikan sebagai object URL supaya bisa dipakai sebagai <img src>.
-  function waQrDataUrl() {
-    const token = getToken();
-    return fetch(API_BASE + '?action=wa&op=qr', {
-      headers: token ? { Authorization: 'Bearer ' + token } : {}
-    }).then(async r => {
-      if (!r.ok) {
-        let msg = 'HTTP ' + r.status;
-        try { const d = await r.json(); msg = d.error || msg; } catch (e) { /* biarkan msg default */ }
-        throw new Error(msg);
-      }
-      return URL.createObjectURL(await r.blob());
-    });
-  }
-
-  function waReady() { return !!(db.settings && db.settings.waBridgeUrl); }
-
-  // Pengaturan dari backup/versi lama kadang tersimpan sebagai string, misalnya
-  // "false". Jangan perlakukan nilai teks tersebut sebagai aktif karena bersifat
-  // truthy di JavaScript.
-  function waAutoEnabled() {
-    if (!hasFeature('whatsapp')) return false;
-    const value = db.settings && db.settings.waAuto;
-    return value === true || value === 1 || value === '1' || value === 'true';
-  }
-
   // Normalisasi & perbaikan otomatis relasi santri - wali.
   // Mencegah santri berbagi waliId secara tidak sengaja dan memastikan setiap
   // santri memiliki record wali yang valid dengan nomor HP tersinkronisasi.
@@ -493,47 +456,6 @@ const Store = (() => {
     return s.noHpWali ? waCleanPhone(s.noHpWali) : '';
   }
 
-  // Kirim laporan ke no. WA wali dari santri (auto jika waAuto aktif). Fire-and-forget.
-  function waSendWali(santriId, message) {
-    const s = db.santri.find(x => x.id === santriId);
-    if (!s) { waLog({ to: null, status: 'skipped', detail: 'Santri tidak ditemukan', message }); return Promise.resolve(false); }
-    if (!waAutoEnabled()) { waLog({ to: null, status: 'skipped', detail: 'WhatsApp Otomatis nonaktif', message }); return Promise.resolve(false); }
-    const nomor = waNomorWali(santriId);
-    if (!nomor) { waLog({ to: null, status: 'skipped', detail: 'Santri tanpa no. HP wali', message }); return Promise.resolve(false); }
-
-    // Keamanan tambahan: cegah kirim ke nomor dummy/demo bawaan
-    const dummyPrefixes = ['628120000', '628121111', '628122222', '628123456789'];
-    if (dummyPrefixes.some(d => nomor === d || nomor.startsWith(d))) {
-      waLog({ to: nomor, status: 'skipped', detail: 'Ditolak: Nomor terdeteksi sebagai nomor demo/dummy (' + nomor + ')', message });
-      return Promise.resolve(false);
-    }
-    // Keamanan tambahan: cegah kirim ke nomor bot bridge pengirim itu sendiri
-    const bridgePhone = (db.settings && db.settings.waBridgePhone) || '';
-    if (bridgePhone && waCleanPhone(bridgePhone) === nomor) {
-      waLog({ to: nomor, status: 'skipped', detail: 'Ditolak: Nomor tujuan sama dengan nomor WA bot pengirim', message });
-      return Promise.resolve(false);
-    }
-
-    return waSend(nomor, message);
-  }
-  /* ---------- Pemicu WA otomatis (setoran / harian / mingguan / bulanan) ---------- */
-
-  // Setelan bisa berisi nilai teks dari backup lama ("false" bersifat truthy),
-  // jadi setiap pemicu dinormalkan ke boolean.
-  function waAutoTriggerSettings() {
-    const raw = (db.settings && db.settings.waAutoTrigger) || {};
-    const aktif = key => raw[key] === true || raw[key] === 1 || raw[key] === '1' || raw[key] === 'true';
-    // Tanpa setelan tersimpan, perilaku lama (hanya setoran) tetap dipakai agar
-    // instalasi yang belum membuka Settings tidak berubah diam-diam.
-    const kosong = !raw || typeof raw !== 'object' || !Object.keys(raw).length;
-    return {
-      setoran: kosong ? true : aktif('setoran'),
-      harian: aktif('harian'),
-      mingguan: aktif('mingguan'),
-      bulanan: aktif('bulanan')
-    };
-  }
-
   function waReportContentSettings() {
     const raw = (db.settings && db.settings.waReportContent) || {};
     const aktif = (key, def = true) => {
@@ -550,56 +472,8 @@ const Store = (() => {
     };
   }
 
-  // "HH:MM" dari Settings; dianggap 07:00 bila tidak valid.
-  function waAutoHour() {
-    const value = String((db.settings && db.settings.waAutoJam) || '07:00');
-    const m = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
-    if (!m) return { jam: 7, menit: 0 };
-    const jam = Math.min(23, Math.max(0, parseInt(m[1], 10)));
-    const menit = Math.min(59, Math.max(0, parseInt(m[2], 10)));
-    return { jam, menit };
-  }
-
-  // Pemicu berjadwal (harian/mingguan/bulanan) dijalankan di server supaya
-  // bisa dipanggil cron dan penanda "sudah terkirim"-nya tersimpan di
-  // database. Lihat api/wa_service.php.
-  function waAutoReminder() {
-    return api('wa_auto_reminder', { method: 'POST', body: {} }).catch(e => {
-      console.warn('WA reminder gagal', e);
-      return { ok: false, terkirim: 0, detail: (e && e.message) || 'Gagal' };
-    });
-  }
-
-  function waQueueStatus() {
-    return api('wa&op=queue').then(r => (r && r.data) || { pending: 0, sending: false }).catch(() => ({ pending: 0, sending: false }));
-  }
-
-  function waStopQueue() {
-    return api('wa&op=stop');
-  }
-
-  function waLogout() {
-    return api('wa&op=logout', { method: 'POST' });
-  }
-
-  function waPreviewTest(payload) {
-    return api('wa_preview_test', { method: 'POST', body: payload || {} }).catch(e => ({
-      ok: false,
-      detail: (e && e.message) || 'Gagal memuat pratinjau'
-    }));
-  }
-
-  function waSendTestRecap(payload) {
-    return api('wa_send_test_recap', { method: 'POST', body: payload || {} }).catch(e => ({
-      ok: false,
-      terkirim: 0,
-      detail: (e && e.message) || 'Gagal mengirim pesan uji coba'
-    }));
-  }
-
   // Satu pesan rekap absensi untuk satu santri pada rentang tanggal tertentu.
-  // Dipakai untuk pratinjau di aplikasi; pesan yang benar-benar dikirim
-  // disusun di server agar sama persis dengan yang dilihat wali.
+  // Dipakai sebagai template tombol WhatsApp manual.
   function waAbsensiMessage(santri, dari, sampai, judul) {
     const rec = rekapKehadiranSantri(santri.id, dari, sampai);
     const t = rec.total;
@@ -2159,8 +2033,8 @@ const Store = (() => {
     simpanTingkat, hapusTingkat, simpanKelas, hapusKelas, tingkatAda, kelasDipakaiDiTalim, jumlahSantriKelas, naturalKelasSort,
     murobbiKelasMap, murobbiUntukKelas, murobbiUntukSantri, isMurobbiUstadz, raportMenuAllowed, simpanMurobbiKelas, hapusMurobbiKelas,
     uploadKitab, talimMapel, findTalimMapel, talimClassKey, talimClassFromKey, talimClassLabel, talimAssignmentsForUstadz, talimTeachersForSantriMapel, talimMalamSettings, jurnalTalimForSantri, capaianDariJurnal, resolveCapaian, TALIM_SESI, TALIM_SESI_ALIASES, isTalimSesi, search,
-    waSend, waLog, waReady, waAutoEnabled, waSendWali, waNomorWali, waCleanPhone, healWaliRelations, waStatus, waQrDataUrl, waLogServer,
-    waAutoTriggerSettings, waReportContentSettings, waAutoHour, waAutoReminder, waQueueStatus, waStopQueue, waLogout, waPreviewTest, waSendTestRecap, waAbsensiMessage,
+    waLog, waNomorWali, waCleanPhone, healWaliRelations, waReportContentSettings, waAbsensiMessage,
+    waLink, waKirimManual, waBukaNomor,
     lastZiyadah, lastHafalan, totalHafalanSantri, totalMurojaahSantri, avgNilai, kehadiranBulan, kehadiranRentang, dedupeKehadiran,
     setoranRentang, avgNilaiRentang, padaRentang, juzHafalanDisplay,
     absensiUstadzOf, absensiUstadzRow, absensiUstadzTanggal, absensiUstadzBulan, simpanAbsensiUstadz,

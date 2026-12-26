@@ -163,10 +163,6 @@ const App = (() => {
     try {
       routes[view](options);
       enhanceTables(document.getElementById('app'));
-      // Pemicu WA otomatis berjadwal (rekap harian/mingguan/bulanan). Hanya
-      // berjalan saat ada yang membuka aplikasi; untuk pengiriman tepat waktu
-      // tanpa interaksi, gunakan api/index.php?action=wa_auto_reminder.
-      try { if (typeof Shared.kirimRekapOtomatis === 'function') Shared.kirimRekapOtomatis(); } catch (e) {}
     } catch (e) {
       console.error('Render error:', e);
       UI.toast('Terjadi kesalahan pada halaman' + (e && e.message ? ': ' + e.message : ''), 'error');
@@ -187,7 +183,6 @@ const App = (() => {
     if (!defaultRoute[role]) { Auth.renderLogin(); return; }
     try {
       if (!options.dataLoaded) await Store.load();
-      try { if (typeof Shared && typeof Shared.kirimRekapOtomatis === 'function') Shared.kirimRekapOtomatis(); } catch (e) {}
       
       // Cek versi aplikasi dari commit git terakhir
       try {

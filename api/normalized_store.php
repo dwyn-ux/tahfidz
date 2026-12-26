@@ -212,18 +212,6 @@ final class NormalizedStore {
                 ],
                 'indexes' => [['tanggal'], ['recipient']],
             ],
-            // Penanda "rekap sudah terkirim" per pemicu per PERIODE. Id-nya
-            // deterministik (wal_<pemicu>_<kunci periode>) sehingga rekap untuk
-            // periode yang sama tidak dikirim dua kali walau cron dan aplikasi
-            // sama-sama memanggil. Ditulis hanya oleh server.
-            'waAutoLog' => [
-                'table' => 'wa_auto_log',
-                'fields' => [
-                    'trigger' => ['trigger_name', $short], 'tanggal' => ['tanggal', $date],
-                    'jumlah' => ['jumlah', $integer], 'waktu' => ['waktu', $timestamp],
-                ],
-                'indexes' => [['trigger_name', 'tanggal']],
-            ],
         ];
         return $definitions;
     }

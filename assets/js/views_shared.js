@@ -267,31 +267,6 @@ const Shared = (() => {
     if (a) a.innerHTML = html;
   }
 
-  /* ---------------- Pemicu WA otomatis berjadwal ----------------
-     Rekap harian/mingguan/bulanan dijalankan di server, bukan di browser.
-     Alasannya:
-       - server bisa dipanggil cron, sehingga laporan terkirim tepat waktu
-         tanpa harus ada orang yang membuka aplikasi,
-       - penanda "sudah terkirim" tersimpan di database, jadi cron dan
-         aplikasi yang dibuka manual tidak mengirim pesan yang sama dua kali,
-       - kredensial bridge tidak pernah menyentuh browser.
-     Pemicu "Saat Setoran" tetap di browser karena terjadi saat ustadz
-     menyimpan setoran, bukan terjadwal.
-     Cron harian:
-       curl -H "Authorization: Bearer <TOKEN_ADMIN>" \
-            "https://domain/api/index.php?action=wa_auto_reminder" */
-  function kirimRekapOtomatis() {
-    if (typeof Store.hasFeature === 'function' && !Store.hasFeature('whatsapp')) return Promise.resolve(0);
-    const pemicu = Store.waAutoTriggerSettings();
-    const butuhJadwal = pemicu.harian || pemicu.mingguan || pemicu.bulanan;
-    if (!butuhJadwal) return Promise.resolve(0);
-    if (!Store.waAutoEnabled() || !Store.waReady()) return Promise.resolve(0);
-    // Wali hanya menerima laporan, bukan memicu pengiriman massal.
-    const session = Store.getSession();
-    if (!session || (session.role !== 'admin' && session.role !== 'ustadz')) return Promise.resolve(0);
-    return Store.waAutoReminder().then(res => (res && res.terkirim) || 0);
-  }
-
   // Beberapa keyboard/fitur autofill ponsel tidak konsisten mengirim `input`.
   // Dengarkan event standar serta periksa perubahan nilai ketika kolom fokus,
   // sebab Chrome/WebView dapat mengisi autofill tanpa mengirim event apa pun.
@@ -718,7 +693,29 @@ const _laporanRequests = new WeakMap();
       const numParts = sesiList.map(s => hp[s] || 0).join(' ');
       return `<tr>
         <td class="center">${r.no}</td>
-        <td><b>${UI.esc(r.s.nama)}</b></td>
+        <td><b>${UI.esc(r.s.nama)}</b>${(() => {
+          const waNum = Store.waNomorWali(r.s.id);
+          if (!waNum) return '';
+          const lembaga = ((Store.getSettings().namaLembaga) || 'Tahfidzku').trim().toUpperCase();
+          const waTxt = [
+            "*LAPORAN CAPAIAN SANTRI*",
+            "*" + lembaga + "*",
+            "",
+            "Kepada Yth. : " + ((r.s.namaWali && String(r.s.namaWali).trim()) ? ("Bpk/Ibu " + r.s.namaWali) : "Orang Tua / Wali"),
+            "Nama Santri : " + (r.s.nama || '-'),
+            "Halaqah     : " + (Store.halaqahSummaryForSantri(r.s) || '-'),
+            "",
+            "*Laporan*",
+            "Setoran Awal  : " + (r.setoranAwal ? formatSetoranLabel(r.setoranAwal) : '-'),
+            "Setoran Akhir : " + (r.setoranAkhir ? formatSetoranLabel(r.setoranAkhir) : '-'),
+            "Total Hafalan : " + (r.hafalan ? (r.hafalan.pages + " Halaman penuh" + (r.juzLabel ? " (" + r.juzLabel + ")" : "")) : '-'),
+            "Nilai         : " + (r.nilai || '-'),
+            (showAtt ? ("Kehadiran     : Hadir " + r.hadir + "/" + r.totalK + " (" + r.pct + "%)") : null),
+            "",
+            "Demikian laporan kami sampaikan. Jazakumullah khairan."
+          ].filter(x => x !== null).join("\n");
+          return `<div><a href="${UI.esc(Store.waLink(waNum, waTxt))}" target="_blank" rel="noopener" style="color:#16a34a;font-size:11px;font-weight:700;text-decoration:none">\u{1F4AC} Kirim via WA</a></div>`;
+        })()}</td>
         <td>${UI.esc(r.s.nis)}</td>
         <td>${UI.esc(Store.educationLabel(r.s))}</td>
         <td>${UI.esc(Store.halaqahSummaryForSantri(r.s))}</td>
@@ -4006,7 +4003,6 @@ function exportLaporanExcel(filters) {
     function openWaRaportModal(info) {
       const initialPhone = Store.waNomorWali(info.s.id) || '';
       const initialMsg = buildRaportWaText(info);
-      const canBridge = Store.hasFeature('whatsapp') && Store.waReady();
       const fileSuffix = raportFileSuffix(state.model);
       UI.openModal({
         title: `Kirim Raport ke WhatsApp — ${info.s.nama}`,
@@ -4018,7 +4014,7 @@ function exportLaporanExcel(filters) {
             <button class="clay-btn sm secondary" type="button" id="rp-wa-dl-jpg">⬇ Unduh Raport JPG (TTD &amp; Cap)</button>
             <button class="clay-btn sm ghost" type="button" id="rp-wa-dl-pdf">Cetak / Simpan PDF (TTD &amp; Cap)</button>
           </div>` : ''}
-          <div class="muted" style="font-size:12px;margin-top:6px">Klik <b>Buka WhatsApp</b>${canBridge ? ' atau <b>Kirim via WA Bridge</b>' : ''} untuk mengirim teks rapot ke wali.</div>`,
+          <div class="muted" style="font-size:12px;margin-top:6px">Klik <b>Kirim via WhatsApp</b> untuk membuka WhatsApp dengan teks rapot yang sudah terisi — Anda tetap menekan tombol kirim di WhatsApp. File raport JPG/PDF bisa dilampirkan manual setelahnya.</div>`,
         actions: [
           { label: 'Tutup', cls: 'ghost', onClick: (m, c) => c() },
           { label: 'Salin Teks', cls: 'ghost', onClick: async (m) => {
@@ -4026,21 +4022,12 @@ function exportLaporanExcel(filters) {
             try { await navigator.clipboard.writeText(msg); UI.toast('Teks raport disalin ✓', 'success'); }
             catch (e) { UI.toast('Gagal menyalin, salin manual dari kotak pesan', 'error'); }
           } },
-          ...(canBridge ? [{ label: 'Kirim via WA Bridge', cls: 'secondary', onClick: async (m, c) => {
+          { label: 'Kirim via WhatsApp', cls: 'primary', onClick: (m) => {
             const phone = Store.waCleanPhone(m.querySelector('#rp-wa-phone').value);
             const msg = m.querySelector('#rp-wa-msg').value.trim();
             if (!phone) { UI.toast('Nomor WhatsApp wali belum diisi', 'error'); return; }
             if (!msg) { UI.toast('Pesan raport masih kosong', 'error'); return; }
-            const ok = await Store.waSend(phone, msg);
-            UI.toast(ok ? 'Raport masuk antrian kirim WA Bridge ✓' : 'Gagal mengirim lewat WA Bridge, coba lewat Buka WhatsApp', ok ? 'success' : 'error');
-            if (ok) c();
-          } }] : []),
-          { label: 'Buka WhatsApp', cls: 'primary', onClick: (m) => {
-            const phone = Store.waCleanPhone(m.querySelector('#rp-wa-phone').value);
-            const msg = m.querySelector('#rp-wa-msg').value.trim();
-            if (!phone) { UI.toast('Nomor WhatsApp wali belum diisi', 'error'); return; }
-            if (!msg) { UI.toast('Pesan raport masih kosong', 'error'); return; }
-            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+            Store.waBukaNomor(phone, msg);
           } }
         ]
       });
@@ -5802,7 +5789,7 @@ function exportLaporanExcel(filters) {
     }
   });
 
-  return { shell, setHeader, setActions, bindSearchInput, gantiPassModal, statCard, barChart, progressCircle, renderRiwayat, renderPerHalaqahRiwayat, renderLaporan, renderLaporanMurojaah, renderRaportPage, renderPenilaianUjianPage, loadLaporan, bindLaporanExport, exportLaporanExcel, htmlTableToSheet, downloadExcel, downloadXlsx, downloadTemplateExcel, bulanLabel, mondayOf, rekapSetoranRange, setRekapSetoranRange, renderRekapSetoranMingguan, bindRekapSetoranBayar, bindRekapSetoranJpgDownload, renderNotifikasi, formatNotifParts, renderNotifItemHtml, kirimRekapOtomatis, ICONS, icon, hafalanMapHTML };
+  return { shell, setHeader, setActions, bindSearchInput, gantiPassModal, statCard, barChart, progressCircle, renderRiwayat, renderPerHalaqahRiwayat, renderLaporan, renderLaporanMurojaah, renderRaportPage, renderPenilaianUjianPage, loadLaporan, bindLaporanExport, exportLaporanExcel, htmlTableToSheet, downloadExcel, downloadXlsx, downloadTemplateExcel, bulanLabel, mondayOf, rekapSetoranRange, setRekapSetoranRange, renderRekapSetoranMingguan, bindRekapSetoranBayar, bindRekapSetoranJpgDownload, renderNotifikasi, formatNotifParts, renderNotifItemHtml, ICONS, icon, hafalanMapHTML };
 })();
 
 // Detail info saat centang setoran di-hover (desktop) atau di-tap/hold (HP)

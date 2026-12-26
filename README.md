@@ -23,105 +23,30 @@ Sangat mudah di-deploy di shared hosting.
   beberapa kali sehari, nilai opsional. Cara hitung halamannya sama dengan ziyadah (cakupan ayat
   penuh), tetapi **tidak menambah total hafalan** dan punya **menu laporan tersendiri** yang
   terpisah dari rekap setoran. Mutqin tetap dipertahankan apa adanya.
-- **WhatsApp otomatis**: laporan capaian (tahsin/ziyadah/mutqin) terkirim otomatis ke WhatsApp wali
-  via WA Bridge (sesi WA admin, aman dari banned dengan delay antar pesan).
+- **Kirim laporan via WhatsApp (manual)**: tombol WhatsApp pada Laporan Capaian, Raport, SPP, dan
+  setelah simpan setoran membuka WhatsApp dengan teks laporan yang sudah terisi otomatis (template);
+  pengguna menekan kirim sendiri di WhatsApp. Tidak ada bridge, QR pairing, atau pengiriman terjadwal.
 
 ---
 
-## WA Bridge (Laporan WhatsApp ke Wali)
+## Kirim Laporan via WhatsApp (Manual)
 
-Aplikasi bisa mengirim laporan capaian hafalan otomatis ke WhatsApp wali lewat
-sesi WhatsApp admin (bukan nomor wali). Bridge berjalan sebagai service Node.js
-terpisah; aplikasi PHP/JS tinggal POST pesan ke bridge.
+Pengiriman WhatsApp **otomatis** (WA Bridge/cron) sudah dihapus. Sebagai gantinya ada tombol
+WhatsApp manual dengan template teks otomatis:
 
-**Cara pasang di server yang punya Node.js:**
+- **Laporan Capaian**: per baris santri ada tautan "Kirim via WA" berisi ringkasan capaian
+  (setoran awal-akhir, total hafalan, nilai, kehadiran).
+- **Raport**: modal "Kirim Raport ke WhatsApp" berisi teks raport yang bisa diedit, tombol
+  salin teks, dan unduh JPG/PDF untuk dilampirkan manual; tombol utamanya membuka WhatsApp.
+- **SPP**: tombol Struk WA / Tagih WA membuka WhatsApp ke wali dengan teks struk/tagihan terisi.
+- **Setelah simpan setoran** (ustadz): aplikasi menawarkan membuka WhatsApp ke wali dengan teks
+  capaian setoran tersebut.
 
-```bash
-cd wa-bridge
-npm install
-npm start                 # default port 3210
-./run.sh                  # sama, tapi otomatis dijalankan ulang kalau crash
-```
-
-`WA_KEY` dibaca dari `wa-bridge/.env` ( sudah di-`.gitignore`). Buat sekali:
-
-```bash
-printf 'WA_KEY=%s\nPORT=3210\n' "$(openssl rand -hex 16)" > .env
-```
-
-Nilai `WA_KEY` yang sama wajib diisi di aplikasi pada *Key Bridge*. Environment
-variable sistem tetap menang atas isi `.env` bila service dijalankan lewat
-service manager.
-
-**Scan QR sekali (sesi admin):** di aplikasi, Admin → Settings → WhatsApp →
-*Cek Status*, lalu scan QR yang tampil (atau buka `http://SERVER:3210/qr?key=WA_KEY`).
-Sesi tersimpan di `wa-bridge/session/`, tidak perlu scan ulang.
-
-**Endpoint bridge:**
-| Method | Path      | Fungsi |
-|--------|-----------|--------|
-| GET    | `/status` | status koneksi WA |
-| GET    | `/qr`     | QR PNG untuk scan |
-| POST   | `/send`   | kirim pesan `{to: "628xxx", message}` |
-
-Semua endpoint (termasuk `/qr`) mewajibkan header `X-WA-Key`, atau query
-`?key=` untuk `/qr` yang dibuka langsung di tab browser.
-
-Browser tidak pernah memegang `WA_KEY`: aplikasi mengirim `?action=wa&op=…`
-(`status` / `qr` / `send` / `log`) ke API, lalu PHP meneruskannya ke bridge
-memakai nilai yang tersimpan di server. `status`, `qr`, dan `log` hanya untuk
-admin; `send` juga punya ustadz, namun hanya untuk laporan otomatis ke wali
-saat `waAuto` aktif.
-
-Pesan antri dengan delay acak 8–20 detik antar pesan (anti-banned).
-Bisa diubah lewat env `WA_MIN_DELAY` / `WA_MAX_DELAY`.
-
-**Hubungkan ke aplikasi:** Admin → Settings → *WhatsApp* → isi URL bridge
-(`http://localhost:3210` atau `https://wa.example.com:3210`) dan Key bridge,
-tekan *Simpan Pengaturan*, lalu *Cek Status* untuk melihat QR dan *Kirim Tes*.
-Laporan tahsin/ziyadah/mutqin otomatis terkirim ke nomor wali saat setoran disimpan.
-
-### Pemicu otomatis
-
-Ada dua jenis pemicu, keduanya bisa dinyalakan bersamaan:
-
-| Pemicu | Kapan dikirim | Periode rekap |
-|--------|---------------|----------------|
-| Saat Setoran | langsung, saat ustadz menyimpan setoran | laporan capaian |
-| Rekap Harian | setiap hari setelah jam yang disetel | kemarin |
-| Rekap Mingguan | setelah minggu berjalan (dari Senin) | minggu sebelumnya (Sen–Min) |
-| Rekap Bulanan | setelah tanggal 1 | bulan sebelumnya |
-
-Rekap berjadwal **dijalankan di server** (`api/wa_service.php`), bukan di
-browser. Alasannya:
-
-- bisa dipanggil cron, sehingga terkirim tepat waktu tanpa perlu ada orang
-  yang membuka aplikasi;
-- penanda "sudah terkirim" tersimpan di database (`wa_auto_log`) dengan kunci
-  per *periode*, sehingga cron dan aplikasi yang dibuka manual tidak mengirim
-  pesan dobel, dan rekap untuk periode yang sama tidak pernah terulang;
-- bila server sempat mati, periode yang terlewat tetap dikirim saat server
-  hidup kembali (batas 7 periode harian / 3 mingguan-bulanan per pemanggilan).
-
-Tanpa cron, rekap tetap terkirim saat admin atau ustadz membuka aplikasi
-setelah jam yang disetel.
-
-**Cron harian** (butuh token admin, bisa dibuat lewat `api/index.php?action=login`):
-
-```cron
-15 7 * * * curl -s -H "Authorization: Bearer <TOKEN_ADMIN>" "https://domain-anda.com/api/index.php?action=wa_auto_reminder"
-```
-
-Nomor wali diambil dari record wali (bisa diperbarui sendiri oleh wali lewat
-halaman Profil); `noHpWali` pada data Santri dipakai sebagai cadangan untuk
-data lama.
-
-**Zona waktu:** server sering berjalan di UTC sedangkan browser memakai zona
-waktu setempat. Setel `APP_TIMEZONE=Asia/Jakarta` di `api/.env` supaya "hari
-ini" dan "jam kirim" sama dengan yang dilihat pengguna.
-
-> Keamanan: pasang reverse-proxy dengan HTTPS + jangan ekspos port bridge ke publik
-> tanpa proteksi (pakai `X-WA-Key` dan batasi akses).
+Tombol membuka `https://wa.me/<nomor-wali>?text=<teks-terisi>` memakai nomor wali dari data
+santri/record wali (dinormalisasi ke format 62...). Isi teks (komponen yang ditampilkan) diatur
+di Admin -> Settings -> WhatsApp -> "Komponen Isi Pesan Laporan". Setiap pembukaan dicatat
+di riwayat `logWa` (status `opened`). Fitur ini termasuk fitur dasar gratis (flag `whatsapp`
+selalu aktif) — tidak ada lagi modul/langganan WhatsApp terpisah, bridge Node, atau cron.
 
 ---
 
@@ -166,25 +91,21 @@ ini" dan "jam kirim" sama dengan yang dilihat pengguna.
 
 ### Menjalankan di server sendiri (bukan shared hosting)
 
-Untuk development atau pemakaian lokal ada dua skrip yang menjaga layanan tetap
+Untuk development atau pemakaian lokal ada skrip yang menjaga layanan tetap
 hidup (memulai ulang otomatis kalau prosesnya berhenti):
 
 ```bash
 # API PHP
 ./run-api.sh                 # default 0.0.0.0:8000, ubah lewat API_HOST/API_PORT
-
-# WA Bridge
-cd wa-bridge && ./run.sh     # default port 3210
 ```
 
-Keduanya bisa dijalankan di belakang layar:
+Bisa dijalankan di belakang layar:
 
 ```bash
 setsid nohup ./run-api.sh > /tmp/tahfidz-api.log 2>&1 &
-cd wa-bridge && setsid nohup ./run.sh > /tmp/wa-bridge.log 2>&1 &
 ```
 
-Butuh PHP 8 dengan ekstensi `pdo_sqlite` (atau `pdo_mysql`) dan Node.js 18+.
+Butuh PHP 8 dengan ekstensi `pdo_sqlite` (atau `pdo_mysql`).
 
 > File `api/.htaccess` ikut ter-upload dan akan melindungi `api/.env`, `api/.secret`,
 > dan file database dari akses web, serta meneruskan header `Authorization`
