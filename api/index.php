@@ -71,6 +71,50 @@ switch ($action) {
         ]);
         break;
 
+    /* Provisioning akun admin dari server landing (server-to-server).
+       Dipanggil landing (tahfidzku-web) setelah aktivasi akun pendaftaran
+       berhasil, memakai header X-Provision-Key = PROVISION_KEY di .env.
+       Membuat user admin dengan username = email pendaftar bila belum ada,
+       supaya login "Masuk dengan Gmail" di aplikasi ini langsung bisa
+       (tanpa perlu mendaftar email di GOOGLE_ADMIN_EMAILS satu per satu).
+       Idempoten: panggilan ulang untuk email yang sama hanya melaporkan
+       akun yang sudah ada. */
+    case 'provision_admin':
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') err('Method not allowed', 405);
+        $provisionKey = trim((string)($GLOBALS['envVars']['PROVISION_KEY'] ?? ''));
+        if ($provisionKey === '') err('Provisioning belum dikonfigurasi di aplikasi ini.', 503);
+        $givenKey = trim((string)($_SERVER['HTTP_X_PROVISION_KEY'] ?? ''));
+        if ($givenKey === '' || !hash_equals($provisionKey, $givenKey)) err('Kunci provisioning tidak valid.', 401);
+        $pb = body();
+        $pEmail = strtolower(trim((string)($pb['email'] ?? '')));
+        if ($pEmail === '' || filter_var($pEmail, FILTER_VALIDATE_EMAIL) === false) err('Email admin tidak valid.', 400);
+        $pLicense = trim((string)($pb['licenseKey'] ?? ''));
+        $srvLicense = trim((string)($GLOBALS['envVars']['LICENSE_KEY'] ?? ''));
+        if ($pLicense !== '' && $srvLicense !== '' && !hash_equals($srvLicense, $pLicense)) {
+            err('License key tidak cocok dengan instance aplikasi ini.', 403);
+        }
+        ensureSuperuserSeed();
+        $pu = getUserByUsername($pEmail);
+        if ($pu) {
+            if (!in_array((string)($pu['role'] ?? ''), ['admin', 'superuser'], true)) {
+                err('Username email tersebut sudah dipakai akun non-admin di aplikasi ini.', 409);
+            }
+            send(['ok' => true, 'created' => false, 'exists' => true, 'email' => $pEmail, 'role' => (string)$pu['role']]);
+        }
+        $newUser = [
+            'id' => uid('usr'),
+            'username' => $pEmail,
+            'password' => password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT),
+            'role' => 'admin',
+            'refId' => null,
+        ];
+        $ins = pdo()->prepare(insertIgnoreSQL('users', ['id', 'username', 'password', 'role', 'refId']));
+        $ins->execute([$newUser['id'], $newUser['username'], $newUser['password'], $newUser['role'], $newUser['refId']]);
+        $created = getUserByUsername($pEmail);
+        if (!$created) err('Gagal membuat akun admin di aplikasi.', 500);
+        send(['ok' => true, 'created' => true, 'exists' => false, 'email' => $pEmail, 'role' => 'admin']);
+        break;
+
     case 'google_login':
         $b = body();
         $accessToken = trim((string)($b['accessToken'] ?? ''));

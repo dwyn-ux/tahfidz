@@ -73,7 +73,10 @@ selalu aktif) — tidak ada lagi modul/langganan WhatsApp terpisah, bridge Node,
    LICENSE_KEY=THZ-XXXX-XXXX-XXXX        # dari panel admin landing (kosong = atur modul manual via superuser)
    LICENSE_SYNC_URL=https://tahfidzku.site/api/license_sync.php
    LICENSE_SYNC_SECRET=<string acak yang sama dengan landing>
+   PROVISION_KEY=<string acak yang sama dengan landing>  # landing membuat akun admin pendaftar otomatis
    ```
+
+   **Provisioning akun dari landing:** sesudah aktivasi pendaftaran, landing memanggil `action=provision_admin` (header `X-Provision-Key`) dan aplikasi membuat user admin dengan username = email pendaftar (idempoten). Login Google pertama email tersebut langsung cocok dengan akun yang sudah ada, tanpa perlu mendaftarnya di `GOOGLE_ADMIN_EMAILS` satu per satu. Tujuan provisioning: `subdomain_url` klien bila diisi admin, selain itu env `APP_INSTANCE_URL` di landing.
 
    **Lisensi dari landing:** bila `LICENSE_KEY` diisi, aplikasi berkala (maks. 1x/jam saat settings dibaca) menarik flags modul & masa aktif dari server landing, memverifikasi signature bila `LICENSE_SYNC_SECRET` diisi, lalu menerapkan ke `settings.features`/`settings.subscription` (fail-safe: gagal jaringan mempertahankan pengaturan terakhir). Fitur dasar gratis — Tahsin, Ziyadah, Al-Qur'an Digital, Import/Export Excel, Notifikasi — selalu terbuka; modul pro mengikuti lisensi. Paksa sinkronisasi sekarang lewat `api/index.php?action=license_sync` (role admin/superuser). Pendaftaran akun gratis & email informasi login dikelola repo `tahfidzku-web` (Masuk dengan Google di landing → lengkapi data → aktivasi).
 
