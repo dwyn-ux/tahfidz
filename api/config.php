@@ -413,10 +413,15 @@ function resetApplicationRecords(): void {
     pdo()->exec('DELETE FROM records');
 }
 
+/** Fitur dasar akun gratis: selalu terbuka, tidak bisa dikunci lisensi. */
+function freeFeatureKeys(): array {
+    return ['tahsin', 'ziyadah', 'quran', 'importExcel', 'exportExcel', 'notifikasi'];
+}
 function defaultFeatures(): array {
     return [
-        // Program dasar aktif: Tahsin, Ziyadah (tahfidz), dan Al-Qur'an;
-        // fitur lainnya tetap opsional (nanti tier berbayar).
+        // Program dasar aktif (gratis): Tahsin, Ziyadah (tahfidz), Al-Qur'an,
+        // Import/Export Excel, dan Notifikasi. Modul pro lainnya terkunci
+        // sampai diaktifkan lisensi/superuser.
         'tahsin' => true,
         'ziyadah' => true,
         'mutqin' => false,
@@ -429,11 +434,11 @@ function defaultFeatures(): array {
         'rekapSetoran' => false,
         'laporanPdf' => false,
         'raport' => false,
-        'importExcel' => false,
-        'exportExcel' => false,
+        'importExcel' => true,
+        'exportExcel' => true,
         // Portal & integrasi
         'portalWali' => false,
-        'notifikasi' => false,
+        'notifikasi' => true,
         'whatsapp' => false,
         'quran' => true,
         'spp' => false,
@@ -450,6 +455,10 @@ function normalizeFeatureFlags($raw): array {
             $v = $raw[$key];
             $out[$key] = ($v === true || $v === 1 || $v === '1' || $v === 'true');
         }
+    }
+    // Fitur dasar gratis selalu terbuka, tidak bisa dimatikan lisensi.
+    foreach (freeFeatureKeys() as $fk) {
+        $out[$fk] = true;
     }
     return $out;
 }
@@ -533,6 +542,122 @@ function subscriptionBlockedReason(array $settings): ?string {
     }
     return null;
 }
+/* ---------------- License Hub Sync (server landing -> aplikasi) ----------------
+ * Bila LICENSE_KEY diisi di api/.env, aplikasi berkala menarik status lisensi
+ * & flags modul dari LICENSE_SYNC_URL (api/license_sync.php di landing),
+ * memverifikasi signature HMAC bila LICENSE_SYNC_SECRET diisi, lalu menerapkan
+ * flags ke settings.features dan masa aktif ke settings.subscription.
+ * Gagal jaringan/tanda tangan tidak valid: pengaturan terakhir dipertahankan
+ * (fail-safe) dan dicoba lagi pada jeda berikutnya.
+ */
+function licenseHubConfig(): array {
+    global $envVars;
+    return [
+        'key' => trim((string)($envVars['LICENSE_KEY'] ?? '')),
+        'url' => trim((string)($envVars['LICENSE_SYNC_URL'] ?? '')) ?: 'https://tahfidzku.site/api/license_sync.php',
+        'secret' => trim((string)($envVars['LICENSE_SYNC_SECRET'] ?? '')),
+    ];
+}
+function licenseHubSignatureValid(array $data, string $licenseKey, string $secret): bool {
+    if ($secret === '') return true;
+    $flags = $data['flags'] ?? null;
+    $sig = trim((string)($data['signature'] ?? ''));
+    if (!is_array($flags) || $sig === '') return false;
+    $payload = $licenseKey . '|' . (string)($data['status'] ?? '') . '|' . (string)($data['activeUntil'] ?? '') . '|' . hash('sha256', (string)json_encode($flags));
+    return hash_equals(hash_hmac('sha256', $payload, $secret), $sig);
+}
+function licenseHubFetch(array $cfg): ?array {
+    $url = (string)$cfg['url'];
+    $headers = ['Accept: application/json', 'X-License-Key: ' . (string)$cfg['key']];
+    $out = false;
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_TIMEOUT => 6,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_USERAGENT => 'TahfidzkuApp/1.0',
+        ]);
+        $out = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($out === false || $code < 200 || $code >= 300) return null;
+    } else {
+        $ctx = stream_context_create(['http' => [
+            'method' => 'GET',
+            'header' => implode("\r\n", $headers),
+            'timeout' => 6,
+            'ignore_errors' => true,
+        ]]);
+        $out = @file_get_contents($url, false, $ctx);
+        if ($out === false) return null;
+    }
+    $data = json_decode((string)$out, true);
+    return is_array($data) ? $data : null;
+}
+function applyLicenseHubPayload(array $settings, array $data): array {
+    $hubFlags = is_array($data['flags'] ?? null) ? $data['flags'] : [];
+    $settings['features'] = normalizeFeatureFlags(array_merge(
+        is_array($settings['features'] ?? null) ? $settings['features'] : [],
+        $hubFlags
+    ));
+    $sub = normalizeSubscription($settings['subscription'] ?? []);
+    $hubStatus = (string)($data['status'] ?? 'active');
+    $activeUntil = trim((string)($data['activeUntil'] ?? ''));
+    $isFree = (string)($data['billingCycle'] ?? '') === 'free' || $activeUntil === '9999-12-31';
+    $sub['status'] = ($hubStatus === 'suspended' || $hubStatus === 'expired' || empty($data['active'])) ? 'suspended' : 'active';
+    $sub['validUntil'] = $isFree ? '' : $activeUntil;
+    if ($sub['status'] === 'suspended') {
+        $sub['note'] = 'Langganan lembaga ditangguhkan atau kedaluwarsa. Hubungi pengelola untuk perpanjangan.';
+    }
+    $settings['subscription'] = normalizeSubscription($sub);
+    $settings['_licenseSync'] = [
+        'at' => time(),
+        'attempt' => time(),
+        'ok' => true,
+        'status' => $hubStatus,
+        'activeUntil' => $activeUntil,
+        'billingCycle' => (string)($data['billingCycle'] ?? ''),
+        'lembaga' => trim((string)($data['lembaga'] ?? '')),
+    ];
+    return $settings;
+}
+function syncLicenseHub(array $settings, bool $force = false): array {
+    static $running = false;
+    if ($running) return $settings;
+    try {
+        $cfg = licenseHubConfig();
+        if ((string)$cfg['key'] === '') return $settings;
+        $cache = is_array($settings['_licenseSync'] ?? null) ? $settings['_licenseSync'] : [];
+        $lastOk = (int)($cache['at'] ?? 0);
+        $lastAttempt = (int)($cache['attempt'] ?? $lastOk);
+        if (!$force && $lastAttempt > 0) {
+            $ttl = ($lastAttempt === $lastOk && $lastOk > 0) ? 3600 : 900;
+            if (time() - $lastAttempt < $ttl) return $settings;
+        }
+        $running = true;
+        $data = licenseHubFetch($cfg);
+        if (is_array($data) && !empty($data['ok']) && licenseHubSignatureValid($data, (string)$cfg['key'], (string)$cfg['secret'])) {
+            $updated = applyLicenseHubPayload($settings, $data);
+            saveSettings($updated);
+            $running = false;
+            return $updated;
+        }
+        $settings['_licenseSync'] = array_merge($cache, [
+            'attempt' => time(),
+            'ok' => false,
+            'error' => is_array($data) ? 'invalid_or_rejected' : 'unreachable',
+        ]);
+        saveSettings($settings);
+        $running = false;
+        return $settings;
+    } catch (Throwable $e) {
+        $running = false;
+        error_log('[tahfidzku license_sync] ' . $e->getMessage());
+        return $settings;
+    }
+}
 function syncSubscriptionNotifications(array $settings): void {
     $sub = normalizeSubscription($settings['subscription'] ?? []);
     if ($sub['status'] !== 'active' || $sub['validUntil'] === '') return;
@@ -611,6 +736,9 @@ function normalizeBoolSetting($val, bool $default = true): bool {
 
 /* ---------------- Settings ---------------- */
 function getSettings(): array {
+    return syncLicenseHub(getSettingsStored(), false);
+}
+function getSettingsStored(): array {
     $stmt = pdo()->prepare('SELECT data FROM settings WHERE id = 1');
     $stmt->execute();
     $r = $stmt->fetch();
@@ -918,6 +1046,31 @@ function syncAttendanceWaliNotifications(): void {
 function googleClientId(): string {
     global $envVars;
     return trim((string)($envVars['GOOGLE_CLIENT_ID'] ?? ''));
+}
+function googleAdminEmails(): array {
+    global $envVars;
+    $raw = trim((string)($envVars['GOOGLE_ADMIN_EMAILS'] ?? ''));
+    if ($raw === '') return [];
+    $emails = array_map(static fn($e) => strtolower(trim($e)), explode(',', $raw));
+    return array_values(array_filter($emails, static fn($e) => $e !== ''));
+}
+function googleVerifiedEmail(array $info, string $clientId): ?string {
+    if ($clientId === '' || !empty($info['error'])) return null;
+    $audienceOk = false;
+    foreach (['audience', 'issued_to'] as $field) {
+        if (isset($info[$field]) && hash_equals($clientId, trim((string)$info[$field]))) $audienceOk = true;
+    }
+    if (!$audienceOk) return null;
+    $verified = $info['email_verified'] ?? null;
+    if ($verified !== true && $verified !== 'true') return null;
+    if (isset($info['expires_in']) && (int)$info['expires_in'] <= 0) return null;
+    if (isset($info['scope'])) {
+        $scopes = preg_split('/\s+/', trim((string)$info['scope'])) ?: [];
+        if (!in_array('https://www.googleapis.com/auth/userinfo.email', $scopes, true) && !in_array('email', $scopes, true)) return null;
+    }
+    $email = strtolower(trim((string)($info['email'] ?? '')));
+    if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) return null;
+    return $email;
 }
 function googleAccessTokenInfo(string $accessToken): ?array {
     $url = 'https://oauth2.googleapis.com/tokeninfo?access_token=' . urlencode($accessToken);

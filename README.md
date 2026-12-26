@@ -144,7 +144,13 @@ ini" dan "jam kirim" sama dengan yang dilihat pengguna.
    INSTALL_TOKEN=<string acak>  # dipakai sekali untuk menjalankan installer
    ADMIN_PASSWORD=<password admin awal>
    GOOGLE_CLIENT_ID=<client id dari Google Cloud Console>  # untuk login admin via Gmail
+   GOOGLE_ADMIN_EMAILS=anda@gmail.com  # email yang boleh auto-buat akun admin via Google (kosong = tidak ada)
+   LICENSE_KEY=THZ-XXXX-XXXX-XXXX        # dari panel admin landing (kosong = atur modul manual via superuser)
+   LICENSE_SYNC_URL=https://tahfidzku.site/api/license_sync.php
+   LICENSE_SYNC_SECRET=<string acak yang sama dengan landing>
    ```
+
+   **Lisensi dari landing:** bila `LICENSE_KEY` diisi, aplikasi berkala (maks. 1x/jam saat settings dibaca) menarik flags modul & masa aktif dari server landing, memverifikasi signature bila `LICENSE_SYNC_SECRET` diisi, lalu menerapkan ke `settings.features`/`settings.subscription` (fail-safe: gagal jaringan mempertahankan pengaturan terakhir). Fitur dasar gratis — Tahsin, Ziyadah, Al-Qur'an Digital, Import/Export Excel, Notifikasi — selalu terbuka; modul pro mengikuti lisensi. Paksa sinkronisasi sekarang lewat `api/index.php?action=license_sync` (role admin/superuser). Pendaftaran akun gratis & email informasi login dikelola repo `tahfidzku-web` (Masuk dengan Google di landing → lengkapi data → aktivasi).
 
 3. **Upload semua file** ke `public_html` (atau subfolder) hosting Anda.
 

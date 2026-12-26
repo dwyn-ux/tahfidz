@@ -51,16 +51,40 @@ switch ($action) {
         send(['clientId' => googleClientId()]);
         break;
 
+    /* Sinkronisasi lisensi dari server landing (paksa tarik sekarang). */
+    case 'license_sync':
+        requireAdminOrSuperuser();
+        $synced = syncLicenseHub(getSettingsStored(), true);
+        $syncInfo = is_array($synced['_licenseSync'] ?? null) ? $synced['_licenseSync'] : [];
+        $activeFeatures = [];
+        foreach (($synced['features'] ?? []) as $fk => $fv) {
+            if ($fv) $activeFeatures[] = $fk;
+        }
+        send([
+            'ok' => !empty($syncInfo['ok']),
+            'configured' => trim((string)($GLOBALS['envVars']['LICENSE_KEY'] ?? '')) !== '',
+            'status' => (string)($syncInfo['status'] ?? ''),
+            'billingCycle' => (string)($syncInfo['billingCycle'] ?? ''),
+            'activeUntil' => (string)($syncInfo['activeUntil'] ?? ($synced['subscription']['validUntil'] ?? '')),
+            'syncedAt' => !empty($syncInfo['at']) ? date('c', (int)$syncInfo['at']) : null,
+            'error' => (string)($syncInfo['error'] ?? ''),
+            'activeFeatures' => $activeFeatures,
+        ]);
+        break;
+
     case 'google_login':
         $b = body();
         $accessToken = trim((string)($b['accessToken'] ?? ''));
         if ($accessToken === '') err('accessToken diperlukan.', 400);
+        $clientId = googleClientId();
+        if ($clientId === '') err('Google sign-in belum dikonfigurasi.', 503);
         $info = googleAccessTokenInfo($accessToken);
-        if (!is_array($info) || empty($info['email'])) err('Token Google tidak valid atau tidak berisi email.', 401);
-        $email = trim((string)$info['email']);
+        $email = is_array($info) ? googleVerifiedEmail($info, $clientId) : null;
+        if ($email === null) err('Token Google tidak valid, bukan untuk aplikasi ini, atau email belum terverifikasi.', 401);
         ensureSuperuserSeed();
         $u = getUserByUsername($email);
         if (!$u) {
+            if (!in_array($email, googleAdminEmails(), true)) err('Email ini belum terdaftar sebagai admin. Hubungi pengelola aplikasi.', 403);
             $u = [
                 'id' => uid('usr'),
                 'username' => $email,
@@ -70,6 +94,7 @@ switch ($action) {
             ];
             $ins = pdo()->prepare(insertIgnoreSQL('users', ['id', 'username', 'password', 'role', 'refId']));
             $ins->execute([$u['id'], $u['username'], $u['password'], $u['role'], null]);
+            $u = getUserByUsername($email) ?: $u;
         }
         if ($u['role'] !== 'admin' && $u['role'] !== 'superuser') err('Akses melalui Google sign-in hanya untuk akun admin.', 403);
         $srvSettings = getSettings();

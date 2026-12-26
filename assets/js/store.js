@@ -67,10 +67,10 @@ const Store = (() => {
     rekapSetoran: false,
     laporanPdf: false,
     raport: false,
-    importExcel: false,
-    exportExcel: false,
+    importExcel: true,
+    exportExcel: true,
     portalWali: false,
-    notifikasi: false,
+    notifikasi: true,
     whatsapp: false,
     quran: true,
     spp: false
