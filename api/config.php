@@ -1169,7 +1169,8 @@ function googleIdTokenClaims(array $info): array {
     return is_array($claims) ? $claims : [];
 }
 function googleAudienceOk(array $info, string $clientId): bool {
-    foreach (['audience', 'issued_to'] as $field) {
+    // tokeninfo terkini memakai aud/azp; versi lama audience/issued_to.
+    foreach (['audience', 'issued_to', 'aud', 'azp'] as $field) {
         if (isset($info[$field]) && hash_equals($clientId, trim((string)$info[$field]))) return true;
     }
     // tokeninfo untuk access token GIS kadang tidak mengembalikan
