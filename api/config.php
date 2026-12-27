@@ -211,17 +211,24 @@ function pdo(): PDO {
 function ensureTenantsTable(): void {
     $db = masterPdo();
     if (DB_DRIVER === 'sqlite') {
-        $db->exec('CREATE TABLE IF NOT EXISTS tenants (id TEXT PRIMARY KEY, lembaga TEXT, admin_email TEXT, license_key TEXT, db_file TEXT, status TEXT NOT NULL DEFAULT \'active\', created_at TEXT)');
+        $db->exec('CREATE TABLE IF NOT EXISTS tenants (id TEXT PRIMARY KEY, lembaga TEXT, admin_email TEXT, license_key TEXT, tenant_code TEXT, db_file TEXT, status TEXT NOT NULL DEFAULT \'active\', created_at TEXT)');
+        $cols = [];
+        foreach ($db->query('PRAGMA table_info(tenants)')->fetchAll() as $r) $cols[(string)($r['name'] ?? '')] = true;
+        if (!isset($cols['tenant_code'])) $db->exec('ALTER TABLE tenants ADD COLUMN tenant_code TEXT');
         $db->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_admin_email ON tenants(admin_email)');
         $db->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_license_key ON tenants(license_key)');
+        try { $db->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_code ON tenants(tenant_code)'); } catch (Throwable $e) {}
     } else {
-        $db->exec('CREATE TABLE IF NOT EXISTS tenants (id VARCHAR(64) PRIMARY KEY, lembaga VARCHAR(160) NULL, admin_email VARCHAR(160) NULL, license_key VARCHAR(80) NULL, db_file VARCHAR(255) NULL, status VARCHAR(24) NOT NULL DEFAULT \'active\', created_at VARCHAR(40) NULL)');
+        $db->exec('CREATE TABLE IF NOT EXISTS tenants (id VARCHAR(64) PRIMARY KEY, lembaga VARCHAR(160) NULL, admin_email VARCHAR(160) NULL, license_key VARCHAR(80) NULL, tenant_code VARCHAR(32) NULL, db_file VARCHAR(255) NULL, status VARCHAR(24) NOT NULL DEFAULT \'active\', created_at VARCHAR(40) NULL)');
+        $col = $db->query("SHOW COLUMNS FROM tenants LIKE 'tenant_code'")->fetch();
+        if (!$col) $db->exec('ALTER TABLE tenants ADD COLUMN tenant_code VARCHAR(32) NULL');
         try { $db->exec('CREATE UNIQUE INDEX idx_tenants_admin_email ON tenants(admin_email)'); } catch (Throwable $e) {}
         try { $db->exec('CREATE UNIQUE INDEX idx_tenants_license_key ON tenants(license_key)'); } catch (Throwable $e) {}
+        try { $db->exec('CREATE UNIQUE INDEX idx_tenants_code ON tenants(tenant_code)'); } catch (Throwable $e) {}
     }
 }
 function tenantRowBy(string $column, string $value): ?array {
-    if (!in_array($column, ['id', 'admin_email', 'license_key'], true)) return null;
+    if (!in_array($column, ['id', 'admin_email', 'license_key', 'tenant_code'], true)) return null;
     ensureTenantsTable();
     $stmt = masterPdo()->prepare("SELECT * FROM tenants WHERE {$column} = ? LIMIT 1");
     $stmt->execute([$value]);
@@ -231,6 +238,37 @@ function tenantRowBy(string $column, string $value): ?array {
 function tenantByEmail(string $email): ?array { return tenantRowBy('admin_email', strtolower(trim($email))); }
 function tenantByLicense(string $license): ?array { return tenantRowBy('license_key', trim($license)); }
 function tenantById(string $tid): ?array { return tenantRowBy('id', trim($tid)); }
+function tenantByCode(string $code): ?array { return tenantRowBy('tenant_code', strtolower(trim($code))); }
+
+/** Kode login lembaga: slug pendek dari nama (kata generik dibuang), unik. */
+function tenantCodeBase(string $lembaga): string {
+    $stop = ['lembaga' => 1, 'rumah' => 1, 'tahfidz' => 1, 'pondok' => 1, 'pesantren' => 1, 'sekolah' => 1, 'tpq' => 1, 'yayasan' => 1, 'islam' => 1, 'al' => 1];
+    $words = preg_split('/[^a-z0-9]+/', strtolower($lembaga)) ?: [];
+    $kept = array_values(array_filter($words, static fn($w) => $w !== '' && !isset($stop[$w])));
+    $base = implode('', $kept !== [] ? $kept : $words);
+    if ($base === '') $base = 'lembaga';
+    return substr($base, 0, 16);
+}
+function generateTenantCode(string $lembaga, ?string $excludeTenantId = null): string {
+    $base = tenantCodeBase($lembaga);
+    $code = $base;
+    $n = 2;
+    while (true) {
+        $found = tenantByCode($code);
+        if (!$found || ($excludeTenantId !== null && (string)$found['id'] === $excludeTenantId)) return $code;
+        $code = $base . $n;
+        $n++;
+    }
+}
+/** Isi tenant_code untuk tenant lama yang belum punya (backward compatible). */
+function ensureTenantCode(array $tenant): array {
+    $code = strtolower(trim((string)($tenant['tenant_code'] ?? '')));
+    if ($code !== '') { $tenant['tenant_code'] = $code; return $tenant; }
+    $code = generateTenantCode((string)($tenant['lembaga'] ?? ''), (string)$tenant['id']);
+    masterPdo()->prepare('UPDATE tenants SET tenant_code = ? WHERE id = ?')->execute([$code, $tenant['id']]);
+    $tenant['tenant_code'] = $code;
+    return $tenant;
+}
 function allTenants(): array {
     ensureTenantsTable();
     return masterPdo()->query('SELECT * FROM tenants ORDER BY created_at ASC')->fetchAll() ?: [];

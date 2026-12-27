@@ -22,33 +22,66 @@ switch ($action) {
             err('Terlalu banyak percobaan login gagal. Coba lagi dalam 5 menit.', 429);
         }
         ensureSuperuserSeed();
-        $u = getUserByUsername($username);
-        $loginTenantId = null;
-        if ($u && !password_verify($b['password'] ?? '', $u['password'])) {
-            $u = null; // akun master ada tapi password salah: tetap coba tenant di bawah
-        }
-        if (!$u) {
-            // Multi-tenant: cari user di database lembaga mana pun (password harus cocok di tenant-nya).
-            foreach (allTenants() as $tenantRow) {
-                switchToTenant($tenantRow);
-                $cand = null;
-                try { $cand = getUserByUsername($username); } catch (Throwable $e) { $cand = null; }
-                if ($cand && password_verify($b['password'] ?? '', $cand['password'])) {
-                    $u = $cand;
-                    $loginTenantId = (string)$tenantRow['id'];
-                    break;
+        // Kode lembaga: dari field form ('lembaga') atau prefix "kode-username".
+        // Bila kode cocok dengan tenant, login dikunci ke database lembaga itu;
+        // bila tidak ada kode yang cocok, perilaku lama (master + scan tenant) berlaku.
+        $loginCode = strtolower(trim((string)($b['lembaga'] ?? $b['tenantCode'] ?? '')));
+        $loginUsername = (string)$username;
+        $scopedTenant = null;
+        if ($loginCode !== '') {
+            $scopedTenant = tenantByCode($loginCode);
+            if (!$scopedTenant) err('Kode lembaga tidak ditemukan. Periksa kembali kode dari admin lembaga Anda.', 404);
+        } else {
+            $dashPos = strpos($loginUsername, '-');
+            if ($dashPos > 0) {
+                $candTenant = tenantByCode(strtolower(substr($loginUsername, 0, $dashPos)));
+                if ($candTenant) {
+                    $scopedTenant = $candTenant;
+                    $loginUsername = substr($loginUsername, $dashPos + 1);
                 }
             }
-            if (!$u) switchToMaster();
         }
-        if (!$u) {
-            switchToMaster();
-            rateLimit($rlKey, 5, 300); // count only failed attempts
-            err('Username atau password salah.', 401);
-        }
-        if ($loginTenantId !== null) {
-            $tenantRow2 = tenantById($loginTenantId);
-            if ($tenantRow2) switchToTenant($tenantRow2);
+        $u = null;
+        $loginTenantId = null;
+        if ($scopedTenant) {
+            switchToTenant($scopedTenant);
+            $cand = null;
+            try { $cand = getUserByUsername($loginUsername); } catch (Throwable $e) { $cand = null; }
+            if (!$cand || !password_verify($b['password'] ?? '', $cand['password'])) {
+                switchToMaster();
+                rateLimit($rlKey, 5, 300);
+                err('Username atau password salah.', 401);
+            }
+            $u = $cand;
+            $loginTenantId = (string)$scopedTenant['id'];
+        } else {
+            $u = getUserByUsername($username);
+            if ($u && !password_verify($b['password'] ?? '', $u['password'])) {
+                $u = null; // akun master ada tapi password salah: tetap coba tenant di bawah
+            }
+            if (!$u) {
+                // Multi-tenant: cari user di database lembaga mana pun (password harus cocok di tenant-nya).
+                foreach (allTenants() as $tenantRow) {
+                    switchToTenant($tenantRow);
+                    $cand = null;
+                    try { $cand = getUserByUsername($username); } catch (Throwable $e) { $cand = null; }
+                    if ($cand && password_verify($b['password'] ?? '', $cand['password'])) {
+                        $u = $cand;
+                        $loginTenantId = (string)$tenantRow['id'];
+                        break;
+                    }
+                }
+                if (!$u) switchToMaster();
+            }
+            if (!$u) {
+                switchToMaster();
+                rateLimit($rlKey, 5, 300); // count only failed attempts
+                err('Username atau password salah.', 401);
+            }
+            if ($loginTenantId !== null) {
+                $tenantRow2 = tenantById($loginTenantId);
+                if ($tenantRow2) switchToTenant($tenantRow2);
+            }
         }
         $srvSettings = getSettings();
         if ($u['role'] !== 'superuser') {
@@ -126,13 +159,15 @@ switch ($action) {
         $tenantCreated = false;
         if (!$tenant) {
             $tenantId = 'lgm_' . bin2hex(random_bytes(5));
+            $tenantCode = generateTenantCode($pLembaga);
             $dbFile = DB_DRIVER === 'sqlite' ? tenantSqlitePath($tenantId) : tenantDbName($tenantId);
-            masterPdo()->prepare('INSERT INTO tenants (id, lembaga, admin_email, license_key, db_file, status, created_at) VALUES (?,?,?,?,?,?,?)')
-                ->execute([$tenantId, $pLembaga, $pEmail, $pLicense, $dbFile, 'active', date('Y-m-d H:i:s')]);
+            masterPdo()->prepare('INSERT INTO tenants (id, lembaga, admin_email, license_key, tenant_code, db_file, status, created_at) VALUES (?,?,?,?,?,?,?,?)')
+                ->execute([$tenantId, $pLembaga, $pEmail, $pLicense, $tenantCode, $dbFile, 'active', date('Y-m-d H:i:s')]);
             $tenant = tenantById($tenantId);
             if (!$tenant) err('Gagal membuat lembaga tenant di aplikasi.', 500);
             $tenantCreated = true;
         }
+        $tenant = ensureTenantCode($tenant);
         $tenantId = (string)$tenant['id'];
         switchToTenant($tenant);
         initTenantDatabase($tenant);
@@ -141,7 +176,7 @@ switch ($action) {
             if (!in_array((string)($pu['role'] ?? ''), ['admin', 'superuser'], true)) {
                 err('Username email tersebut sudah dipakai akun non-admin di aplikasi ini.', 409);
             }
-            send(['ok' => true, 'created' => false, 'exists' => true, 'tenant' => $tenantId, 'tenantCreated' => $tenantCreated, 'email' => $pEmail, 'role' => (string)$pu['role']]);
+            send(['ok' => true, 'created' => false, 'exists' => true, 'tenant' => $tenantId, 'tenantCode' => (string)($tenant['tenant_code'] ?? ''), 'tenantCreated' => $tenantCreated, 'email' => $pEmail, 'role' => (string)$pu['role']]);
         }
         $newUser = [
             'id' => uid('usr'),
@@ -154,7 +189,7 @@ switch ($action) {
         $ins->execute([$newUser['id'], $newUser['username'], $newUser['password'], $newUser['role'], $newUser['refId']]);
         $createdUser = getUserByUsername($pEmail);
         if (!$createdUser) err('Gagal membuat akun admin di aplikasi.', 500);
-        send(['ok' => true, 'created' => true, 'exists' => false, 'tenant' => $tenantId, 'tenantCreated' => true, 'email' => $pEmail, 'role' => 'admin']);
+        send(['ok' => true, 'created' => true, 'exists' => false, 'tenant' => $tenantId, 'tenantCode' => (string)($tenant['tenant_code'] ?? ''), 'tenantCreated' => true, 'email' => $pEmail, 'role' => 'admin']);
         break;
 
     case 'google_login':

@@ -18,7 +18,9 @@ const Auth = (() => {
           </div>
 
           <form id="login-form">
-            <label class="field-label" style="font-size:12.5px;font-weight:600">Username / No. HP / Email (Gmail)</label>
+            <label class="field-label" style="font-size:12.5px;font-weight:600">Kode Lembaga (opsional, dari admin)</label>
+            <input class="clay-input" id="login-lembaga" placeholder="cth: ashidiq" autocomplete="off" autocapitalize="none" />
+            <label class="field-label" style="font-size:12.5px;font-weight:600;margin-top:12px">Username / No. HP / Email (Gmail)</label>
             <input class="clay-input" id="login-user" placeholder="Masukkan username, no. HP, atau email Gmail" required autocomplete="username" />
             <label class="field-label" style="font-size:12.5px;font-weight:600;margin-top:12px">Password</label>
             <input class="clay-input" id="login-pass" type="password" placeholder="••••••••" required autocomplete="current-password" />
@@ -32,20 +34,33 @@ const Auth = (() => {
             <button class="clay-btn primary sm pwa-install-btn" id="btn-login-install" style="width:100%;justify-content:center;display:none;background:var(--primary);color:#fff">Install Aplikasi Tahfidzku</button>
           </div>
           <div class="muted" style="font-size:11.5px;margin-top:14px;text-align:center">
-            Akun admin dapat masuk dengan email Gmail (Masuk dengan Gmail) atau username/password. Wali tetap memakai username atau no. HP.
+            Admin dapat masuk dengan Gmail atau username/password. Ustadz/wali: isi Kode Lembaga dari admin, lalu username/no. HP — atau format ashidiq-&lt;username&gt;. Admin Gmail tidak perlu kode.
           </div>
         </div>
       </div>`;
+
+    const codeInput = app.querySelector('#login-lembaga');
+    if (codeInput) {
+      let savedCode = '';
+      try { savedCode = localStorage.getItem('tahfidzku_lembaga_code') || ''; } catch (e) {}
+      const urlCode = (new URLSearchParams(window.location.search).get('lembaga') || '').trim().toLowerCase();
+      codeInput.value = urlCode || savedCode;
+    }
 
     app.querySelector('#login-form').onsubmit = async (e) => {
       e.preventDefault();
       const u = app.querySelector('#login-user').value.trim();
       const p = app.querySelector('#login-pass').value;
+      const code = (app.querySelector('#login-lembaga')?.value || '').trim().toLowerCase();
+      try {
+        if (code) localStorage.setItem('tahfidzku_lembaga_code', code);
+        else localStorage.removeItem('tahfidzku_lembaga_code');
+      } catch (err) {}
       const errBox = app.querySelector('#login-error');
       errBox.style.display = 'none';
       const btn = e.target.querySelector('button[type=submit]');
       btn.disabled = true; btn.textContent = 'Memverifikasi...';
-      const res = await Store.login(u, p);
+      const res = await Store.login(u, p, code);
       btn.disabled = false; btn.textContent = 'Masuk ke Aplikasi';
       if (!res.ok) {
         errBox.textContent = res.msg;

@@ -244,9 +244,11 @@ const Store = (() => {
   function clearSession() { setToken(null); }
 
   /* ---------- Auth ---------- */
-  async function login(username, password) {
+  async function login(username, password, lembaga) {
     try {
-      const data = await api('login', { method: 'POST', body: { username, password } });
+      const body = { username, password };
+      if (lembaga) body.lembaga = lembaga;
+      const data = await api('login', { method: 'POST', body });
       setToken(data.token);
       return { ok: true, user: data.user };
     } catch (e) {
