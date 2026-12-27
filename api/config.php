@@ -1156,13 +1156,38 @@ function googleAdminEmails(): array {
     $emails = array_map(static fn($e) => strtolower(trim($e)), explode(',', $raw));
     return array_values(array_filter($emails, static fn($e) => $e !== ''));
 }
+/** Claims id_token yang ikut dikembalikan tokeninfo (sudah divalidasi Google). */
+function googleIdTokenClaims(array $info): array {
+    $jwt = (string)($info['id_token'] ?? '');
+    if ($jwt === '') return [];
+    $parts = explode('.', $jwt);
+    if (count($parts) < 2) return [];
+    $seg = $parts[1] . str_repeat('=', (4 - strlen($parts[1]) % 4) % 4);
+    $raw = base64_decode(strtr($seg, '-_', '+/'), true);
+    if ($raw === false) return [];
+    $claims = json_decode($raw, true);
+    return is_array($claims) ? $claims : [];
+}
+function googleAudienceOk(array $info, string $clientId): bool {
+    foreach (['audience', 'issued_to'] as $field) {
+        if (isset($info[$field]) && hash_equals($clientId, trim((string)$info[$field]))) return true;
+    }
+    // tokeninfo untuk access token GIS kadang tidak mengembalikan
+    // audience/issued_to; aud ada di id_token yang diterbitkan bersama token ini.
+    $claims = googleIdTokenClaims($info);
+    if ($claims === []) return false;
+    if (isset($info['sub'], $claims['sub']) && (string)$info['sub'] !== (string)$claims['sub']) return false;
+    if (isset($info['email'], $claims['email']) && strtolower(trim((string)$info['email'])) !== strtolower(trim((string)$claims['email']))) return false;
+    $aud = $claims['aud'] ?? '';
+    if (is_array($aud)) {
+        foreach ($aud as $a) if (hash_equals($clientId, trim((string)$a))) return true;
+        return false;
+    }
+    return hash_equals($clientId, trim((string)$aud));
+}
 function googleVerifiedEmail(array $info, string $clientId): ?string {
     if ($clientId === '' || !empty($info['error'])) return null;
-    $audienceOk = false;
-    foreach (['audience', 'issued_to'] as $field) {
-        if (isset($info[$field]) && hash_equals($clientId, trim((string)$info[$field]))) $audienceOk = true;
-    }
-    if (!$audienceOk) return null;
+    if (!googleAudienceOk($info, $clientId)) return null;
     $verified = $info['email_verified'] ?? null;
     if ($verified !== true && $verified !== 'true') return null;
     if (isset($info['expires_in']) && (int)$info['expires_in'] <= 0) return null;
