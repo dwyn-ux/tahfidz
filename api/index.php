@@ -23,9 +23,32 @@ switch ($action) {
         }
         ensureSuperuserSeed();
         $u = getUserByUsername($username);
-        if (!$u || !password_verify($b['password'] ?? '', $u['password'])) {
+        $loginTenantId = null;
+        if ($u && !password_verify($b['password'] ?? '', $u['password'])) {
+            $u = null; // akun master ada tapi password salah: tetap coba tenant di bawah
+        }
+        if (!$u) {
+            // Multi-tenant: cari user di database lembaga mana pun (password harus cocok di tenant-nya).
+            foreach (allTenants() as $tenantRow) {
+                switchToTenant($tenantRow);
+                $cand = null;
+                try { $cand = getUserByUsername($username); } catch (Throwable $e) { $cand = null; }
+                if ($cand && password_verify($b['password'] ?? '', $cand['password'])) {
+                    $u = $cand;
+                    $loginTenantId = (string)$tenantRow['id'];
+                    break;
+                }
+            }
+            if (!$u) switchToMaster();
+        }
+        if (!$u) {
+            switchToMaster();
             rateLimit($rlKey, 5, 300); // count only failed attempts
             err('Username atau password salah.', 401);
+        }
+        if ($loginTenantId !== null) {
+            $tenantRow2 = tenantById($loginTenantId);
+            if ($tenantRow2) switchToTenant($tenantRow2);
         }
         $srvSettings = getSettings();
         if ($u['role'] !== 'superuser') {
@@ -39,7 +62,7 @@ switch ($action) {
             err('Modul Live Monitor & Pengawas belum diaktifkan pada lembaga ini.', 403);
         }
         $pub = publicUser($u);
-        send(['token' => makeToken($pub), 'user' => $pub]);
+        send(['token' => makeToken($pub, $loginTenantId), 'user' => $pub]);
         break;
 
     /* ---------------- GOOGLE LOGIN (admin via Gmail) ----------------
@@ -61,7 +84,7 @@ switch ($action) {
         }
         send([
             'ok' => !empty($syncInfo['ok']),
-            'configured' => trim((string)($GLOBALS['envVars']['LICENSE_KEY'] ?? '')) !== '',
+            'configured' => trim((string)($synced['_licenseKey'] ?? $GLOBALS['envVars']['LICENSE_KEY'] ?? '')) !== '',
             'status' => (string)($syncInfo['status'] ?? ''),
             'billingCycle' => (string)($syncInfo['billingCycle'] ?? ''),
             'activeUntil' => (string)($syncInfo['activeUntil'] ?? ($synced['subscription']['validUntil'] ?? '')),
@@ -89,17 +112,36 @@ switch ($action) {
         $pEmail = strtolower(trim((string)($pb['email'] ?? '')));
         if ($pEmail === '' || filter_var($pEmail, FILTER_VALIDATE_EMAIL) === false) err('Email admin tidak valid.', 400);
         $pLicense = trim((string)($pb['licenseKey'] ?? ''));
-        $srvLicense = trim((string)($GLOBALS['envVars']['LICENSE_KEY'] ?? ''));
-        if ($pLicense !== '' && $srvLicense !== '' && !hash_equals($srvLicense, $pLicense)) {
-            err('License key tidak cocok dengan instance aplikasi ini.', 403);
+        $pLembaga = trim((string)($pb['lembaga'] ?? ''));
+        // Multi-tenant: satu email admin = satu lembaga = satu database tenant,
+        // dibuat otomatis di sini (tanpa sentuhan manual di server).
+        $tenant = tenantByEmail($pEmail);
+        if ($tenant && $pLicense !== '' && trim((string)($tenant['license_key'] ?? '')) !== '' && !hash_equals(trim((string)$tenant['license_key']), $pLicense)) {
+            err('License key tidak cocok dengan lembaga email ini.', 403);
         }
-        ensureSuperuserSeed();
+        if (!$tenant && $pLicense !== '') {
+            $byLicense = tenantByLicense($pLicense);
+            if ($byLicense) err('License key tersebut sudah terikat ke email admin lain.', 409);
+        }
+        $tenantCreated = false;
+        if (!$tenant) {
+            $tenantId = 'lgm_' . bin2hex(random_bytes(5));
+            $dbFile = DB_DRIVER === 'sqlite' ? tenantSqlitePath($tenantId) : tenantDbName($tenantId);
+            masterPdo()->prepare('INSERT INTO tenants (id, lembaga, admin_email, license_key, db_file, status, created_at) VALUES (?,?,?,?,?,?,?)')
+                ->execute([$tenantId, $pLembaga, $pEmail, $pLicense, $dbFile, 'active', date('Y-m-d H:i:s')]);
+            $tenant = tenantById($tenantId);
+            if (!$tenant) err('Gagal membuat lembaga tenant di aplikasi.', 500);
+            $tenantCreated = true;
+        }
+        $tenantId = (string)$tenant['id'];
+        switchToTenant($tenant);
+        initTenantDatabase($tenant);
         $pu = getUserByUsername($pEmail);
         if ($pu) {
             if (!in_array((string)($pu['role'] ?? ''), ['admin', 'superuser'], true)) {
                 err('Username email tersebut sudah dipakai akun non-admin di aplikasi ini.', 409);
             }
-            send(['ok' => true, 'created' => false, 'exists' => true, 'email' => $pEmail, 'role' => (string)$pu['role']]);
+            send(['ok' => true, 'created' => false, 'exists' => true, 'tenant' => $tenantId, 'tenantCreated' => $tenantCreated, 'email' => $pEmail, 'role' => (string)$pu['role']]);
         }
         $newUser = [
             'id' => uid('usr'),
@@ -110,9 +152,9 @@ switch ($action) {
         ];
         $ins = pdo()->prepare(insertIgnoreSQL('users', ['id', 'username', 'password', 'role', 'refId']));
         $ins->execute([$newUser['id'], $newUser['username'], $newUser['password'], $newUser['role'], $newUser['refId']]);
-        $created = getUserByUsername($pEmail);
-        if (!$created) err('Gagal membuat akun admin di aplikasi.', 500);
-        send(['ok' => true, 'created' => true, 'exists' => false, 'email' => $pEmail, 'role' => 'admin']);
+        $createdUser = getUserByUsername($pEmail);
+        if (!$createdUser) err('Gagal membuat akun admin di aplikasi.', 500);
+        send(['ok' => true, 'created' => true, 'exists' => false, 'tenant' => $tenantId, 'tenantCreated' => true, 'email' => $pEmail, 'role' => 'admin']);
         break;
 
     case 'google_login':
@@ -126,7 +168,31 @@ switch ($action) {
         if ($email === null) err('Token Google tidak valid, bukan untuk aplikasi ini, atau email belum terverifikasi.', 401);
         ensureSuperuserSeed();
         $u = getUserByUsername($email);
+        $loginTenantId = null;
         if (!$u) {
+            // Multi-tenant: email terdaftar sebagai admin lembaga hasil provisioning landing.
+            $tenantRowG = tenantByEmail($email);
+            if ($tenantRowG) {
+                switchToTenant($tenantRowG);
+                $loginTenantId = (string)$tenantRowG['id'];
+                initTenantDatabase($tenantRowG);
+                $u = getUserByUsername($email);
+                if (!$u) {
+                    $u = [
+                        'id' => uid('usr'),
+                        'username' => $email,
+                        'password' => password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT),
+                        'role' => 'admin',
+                        'refId' => null,
+                    ];
+                    $ins = pdo()->prepare(insertIgnoreSQL('users', ['id', 'username', 'password', 'role', 'refId']));
+                    $ins->execute([$u['id'], $u['username'], $u['password'], $u['role'], null]);
+                    $u = getUserByUsername($email) ?: $u;
+                }
+            }
+        }
+        if (!$u) {
+            switchToMaster();
             if (!in_array($email, googleAdminEmails(), true)) err('Email ini belum terdaftar sebagai admin. Hubungi pengelola aplikasi.', 403);
             $u = [
                 'id' => uid('usr'),
@@ -146,7 +212,7 @@ switch ($action) {
             if ($subErr !== null) err($subErr, 403);
         }
         $pub = publicUser($u);
-        send(['token' => makeToken($pub), 'user' => $pub]);
+        send(['token' => makeToken($pub, $loginTenantId), 'user' => $pub]);
         break;
 
     case 'me':

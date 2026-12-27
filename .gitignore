@@ -1,6 +1,9 @@
 # Local database (regenerated via install.php)
 api/tahfidzku.sqlite
 
+# Database per-lembaga (multi-tenant, dibuat otomatis saat provisioning)
+api/tenants/
+
 # Secrets — NEVER commit these
 api/.env
 api/.secret

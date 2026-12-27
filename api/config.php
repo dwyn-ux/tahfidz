@@ -129,8 +129,30 @@ if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
     header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 }
 
-/* ---------------- PDO ---------------- */
-function pdo(): PDO {
+/* ---------------- PDO + Multi-tenant (satu instance, banyak lembaga) ----------------
+ * Database utama (master) tetap di DB_SQLITE_PATH / DB_NAME dan hanya berisi
+ * registry lembaga (tabel tenants) + akun superuser/legacy. Setiap lembaga
+ * hasil provisioning landing mendapat database sendiri: file SQLite
+ * api/tenants/<id>.sqlite (atau database MySQL <DB_NAME>_<id>), berisi skema
+ * aplikasi yang sama persis. Konteks tenant aktif ditentukan oleh token sesi
+ * (klaim tid) atau oleh pencarian tenant saat login/provisioning; semua
+ * pemanggilan pdo() sesudahnya otomatis menuju database lembaga tersebut.
+ */
+function currentTenantId(): ?string {
+    $tid = $GLOBALS['__tenantId'] ?? null;
+    return is_string($tid) && $tid !== '' ? $tid : null;
+}
+function setTenantContext(?string $tid, ?string $sqlitePath): void {
+    $GLOBALS['__tenantId'] = $tid;
+    $GLOBALS['__tenantDbPath'] = $sqlitePath;
+}
+function tenantDbName(string $tid): string {
+    return DB_NAME . '_' . preg_replace('/[^a-zA-Z0-9_]/', '_', $tid);
+}
+function tenantSqlitePath(string $tid): string {
+    return __DIR__ . '/tenants/' . preg_replace('/[^a-zA-Z0-9_]/', '_', $tid) . '.sqlite';
+}
+function masterPdo(): PDO {
     static $p = null;
     if ($p === null) {
         if (DB_DRIVER === 'sqlite') {
@@ -148,6 +170,101 @@ function pdo(): PDO {
         }
     }
     return $p;
+}
+function pdo(): PDO {
+    static $cache = [];
+    $tid = currentTenantId();
+    $key = $tid ?? '__master__';
+    if (!isset($cache[$key])) {
+        if ($tid === null) {
+            $cache[$key] = masterPdo();
+        } elseif (DB_DRIVER === 'sqlite') {
+            $path = (string)($GLOBALS['__tenantDbPath'] ?? tenantSqlitePath($tid));
+            $dir = dirname($path);
+            if (!is_dir($dir)) @mkdir($dir, 0755, true);
+            $conn = new PDO('sqlite:' . $path, null, null, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            ]);
+            $conn->exec('PRAGMA foreign_keys = OFF');
+            $cache[$key] = $conn;
+        } else {
+            $tenantDb = tenantDbName($tid);
+            try {
+                $cache[$key] = new PDO('mysql:host=' . DB_HOST . ';dbname=' . $tenantDb . ';charset=' . DB_CHARSET, DB_USER, DB_PASS, [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                ]);
+            } catch (Throwable $e) {
+                // Database tenant belum ada: buat sekali (butuh hak CREATE pada user DB).
+                $bootstrap = new PDO('mysql:host=' . DB_HOST . ';charset=' . DB_CHARSET, DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                $bootstrap->exec('CREATE DATABASE IF NOT EXISTS `' . str_replace('`', '', $tenantDb) . '` CHARACTER SET ' . DB_CHARSET);
+                $cache[$key] = new PDO('mysql:host=' . DB_HOST . ';dbname=' . $tenantDb . ';charset=' . DB_CHARSET, DB_USER, DB_PASS, [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                ]);
+            }
+        }
+    }
+    return $cache[$key];
+}
+function ensureTenantsTable(): void {
+    $db = masterPdo();
+    if (DB_DRIVER === 'sqlite') {
+        $db->exec('CREATE TABLE IF NOT EXISTS tenants (id TEXT PRIMARY KEY, lembaga TEXT, admin_email TEXT, license_key TEXT, db_file TEXT, status TEXT NOT NULL DEFAULT \'active\', created_at TEXT)');
+        $db->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_admin_email ON tenants(admin_email)');
+        $db->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_license_key ON tenants(license_key)');
+    } else {
+        $db->exec('CREATE TABLE IF NOT EXISTS tenants (id VARCHAR(64) PRIMARY KEY, lembaga VARCHAR(160) NULL, admin_email VARCHAR(160) NULL, license_key VARCHAR(80) NULL, db_file VARCHAR(255) NULL, status VARCHAR(24) NOT NULL DEFAULT \'active\', created_at VARCHAR(40) NULL)');
+        try { $db->exec('CREATE UNIQUE INDEX idx_tenants_admin_email ON tenants(admin_email)'); } catch (Throwable $e) {}
+        try { $db->exec('CREATE UNIQUE INDEX idx_tenants_license_key ON tenants(license_key)'); } catch (Throwable $e) {}
+    }
+}
+function tenantRowBy(string $column, string $value): ?array {
+    if (!in_array($column, ['id', 'admin_email', 'license_key'], true)) return null;
+    ensureTenantsTable();
+    $stmt = masterPdo()->prepare("SELECT * FROM tenants WHERE {$column} = ? LIMIT 1");
+    $stmt->execute([$value]);
+    $row = $stmt->fetch();
+    return is_array($row) ? $row : null;
+}
+function tenantByEmail(string $email): ?array { return tenantRowBy('admin_email', strtolower(trim($email))); }
+function tenantByLicense(string $license): ?array { return tenantRowBy('license_key', trim($license)); }
+function tenantById(string $tid): ?array { return tenantRowBy('id', trim($tid)); }
+function allTenants(): array {
+    ensureTenantsTable();
+    return masterPdo()->query('SELECT * FROM tenants ORDER BY created_at ASC')->fetchAll() ?: [];
+}
+function switchToTenant(array $tenant): void {
+    $tid = (string)($tenant['id'] ?? '');
+    $path = DB_DRIVER === 'sqlite' ? tenantSqlitePath($tid) : null;
+    setTenantContext($tid !== '' ? $tid : null, $path);
+}
+function switchToMaster(): void { setTenantContext(null, null); }
+/** Siapkan skema lengkap di database tenant aktif (idempoten). */
+function initTenantDatabase(array $tenant): void {
+    $db = pdo();
+    if (DB_DRIVER === 'sqlite') {
+        $db->exec('CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL, refId TEXT NULL)');
+        $db->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username)');
+        $db->exec('CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL)');
+        $db->exec('CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL)');
+        $db->exec('CREATE INDEX IF NOT EXISTS idx_records_type ON records(type)');
+    } else {
+        $db->exec('CREATE TABLE IF NOT EXISTS users (id VARCHAR(64) PRIMARY KEY, username VARCHAR(255) NOT NULL, password VARCHAR(255) NOT NULL, role VARCHAR(32) NOT NULL, refId VARCHAR(64) NULL, UNIQUE KEY idx_users_username (username)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+        $db->exec('CREATE TABLE IF NOT EXISTS settings (id INT PRIMARY KEY, data LONGTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+        $db->exec('CREATE TABLE IF NOT EXISTS records (id VARCHAR(64) PRIMARY KEY, type VARCHAR(64) NOT NULL, data LONGTEXT NOT NULL, INDEX idx_records_type (type)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    }
+    NormalizedStore::activateFreshDatabase();
+    $hasSettings = (int)$db->query('SELECT COUNT(*) FROM settings WHERE id = 1')->fetchColumn() > 0;
+    if (!$hasSettings) {
+        $s = defaultSettings();
+        $lembaga = trim((string)($tenant['lembaga'] ?? ''));
+        if ($lembaga !== '') $s['namaLembaga'] = $lembaga;
+        $lic = trim((string)($tenant['license_key'] ?? ''));
+        if ($lic !== '') $s['_licenseKey'] = $lic;
+        saveSettings($s);
+    }
 }
 
 /* ---------------- Driver-aware SQL helpers ---------------- */
@@ -229,9 +346,11 @@ function rateLimit(string $key, int $max, int $windowSec): bool {
 function b64url($s) { return rtrim(strtr(base64_encode($s), '+/', '-_'), '='); }
 function b64url_decode($s) { return base64_decode(strtr($s, '-_', '+/')); }
 
-function makeToken(array $u): string {
+function makeToken(array $u, ?string $tid = null): string {
+    if ($tid === null) $tid = currentTenantId();
     $payload = [
         'uid' => $u['id'], 'role' => $u['role'], 'refId' => $u['refId'] ?? null,
+        'tid' => $tid,
         'exp' => time() + 60 * 60 * 24 * 7
     ];
     $b = b64url(json_encode($payload));
@@ -259,7 +378,14 @@ function authUser() {
     if ($h === '') $h = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
     if (strpos($h, 'Bearer ') === 0) $t = substr($h, 7);
     else $t = null;
-    return parseToken($t);
+    $parsed = parseToken($t);
+    if (is_array($parsed) && !empty($parsed['tid'])) {
+        // Token tenant: arahkan seluruh request ini ke database lembaganya.
+        $tenant = tenantById((string)$parsed['tid']);
+        if (!$tenant) return null;
+        switchToTenant($tenant);
+    }
+    return $parsed;
 }
 function requireAuth() {
     $u = authUser();
@@ -485,10 +611,13 @@ function subscriptionBlockedReason(array $settings): ?string {
  * Gagal jaringan/tanda tangan tidak valid: pengaturan terakhir dipertahankan
  * (fail-safe) dan dicoba lagi pada jeda berikutnya.
  */
-function licenseHubConfig(): array {
+function licenseHubConfig(array $settings = []): array {
     global $envVars;
+    // Multi-tenant: license key milik tenant (dari provisioning) menang atas
+    // LICENSE_KEY env yang hanya dipakai mode satu instance legacy.
+    $tenantKey = trim((string)($settings['_licenseKey'] ?? ''));
     return [
-        'key' => trim((string)($envVars['LICENSE_KEY'] ?? '')),
+        'key' => $tenantKey !== '' ? $tenantKey : trim((string)($envVars['LICENSE_KEY'] ?? '')),
         'url' => trim((string)($envVars['LICENSE_SYNC_URL'] ?? '')) ?: 'https://tahfidzku.site/api/license_sync.php',
         'secret' => trim((string)($envVars['LICENSE_SYNC_SECRET'] ?? '')),
     ];
@@ -562,7 +691,7 @@ function syncLicenseHub(array $settings, bool $force = false): array {
     static $running = false;
     if ($running) return $settings;
     try {
-        $cfg = licenseHubConfig();
+        $cfg = licenseHubConfig($settings);
         if ((string)$cfg['key'] === '') return $settings;
         $cache = is_array($settings['_licenseSync'] ?? null) ? $settings['_licenseSync'] : [];
         $lastOk = (int)($cache['at'] ?? 0);
