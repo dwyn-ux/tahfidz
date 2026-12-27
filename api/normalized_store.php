@@ -229,7 +229,7 @@ final class NormalizedStore {
     /** Buat skema baru tanpa memodifikasi tabel legacy `records`. */
     public static function ensureSchema(): void {
         $db = pdo();
-        if (DB_DRIVER === 'sqlite') {
+        if (isSqlite()) {
             $db->exec('CREATE TABLE IF NOT EXISTS app_schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL, details TEXT NOT NULL)');
         } else {
             $db->exec('CREATE TABLE IF NOT EXISTS app_schema_migrations (name VARCHAR(100) PRIMARY KEY, applied_at VARCHAR(40) NOT NULL, details JSON NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
@@ -264,7 +264,7 @@ final class NormalizedStore {
     }
 
     private static function columnExists(string $table, string $column): bool {
-        if (DB_DRIVER === 'sqlite') {
+        if (isSqlite()) {
             $rows = pdo()->query('PRAGMA table_info(' . self::identifier($table) . ')')->fetchAll();
             foreach ($rows as $row) if (($row['name'] ?? '') === $column) return true;
             return false;
@@ -287,7 +287,7 @@ final class NormalizedStore {
         $table = $definition['table'];
         foreach (self::obsoleteIndexes($table) as $name) {
             if (!self::indexExists($table, $name)) continue;
-            $sql = DB_DRIVER === 'sqlite'
+            $sql = isSqlite()
                 ? 'DROP INDEX ' . self::identifier($name)
                 : 'ALTER TABLE ' . self::identifier($table) . ' DROP INDEX ' . self::identifier($name);
             pdo()->exec($sql);
@@ -566,7 +566,7 @@ final class NormalizedStore {
     }
 
     private static function columnType(string $kind): string {
-        $sqlite = DB_DRIVER === 'sqlite';
+        $sqlite = isSqlite();
         return match ($kind) {
             'id' => $sqlite ? 'TEXT' : 'VARCHAR(64)',
             'short' => $sqlite ? 'TEXT' : 'VARCHAR(255)',
@@ -594,7 +594,7 @@ final class NormalizedStore {
     }
 
     private static function indexExists(string $table, string $name): bool {
-        if (DB_DRIVER === 'sqlite') {
+        if (isSqlite()) {
             $rows = pdo()->query('PRAGMA index_list(' . self::identifier($table) . ')')->fetchAll();
             foreach ($rows as $row) if (($row['name'] ?? '') === $name) return true;
             return false;
@@ -605,7 +605,7 @@ final class NormalizedStore {
     }
 
     private static function legacyRecordsTableExists(): bool {
-        if (DB_DRIVER === 'sqlite') {
+        if (isSqlite()) {
             $stmt = pdo()->prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'records'");
             $stmt->execute();
             return (bool)$stmt->fetchColumn();
@@ -623,7 +623,7 @@ final class NormalizedStore {
      */
     private static function beginMigrationTransaction(): bool {
         $db = pdo();
-        if (DB_DRIVER === 'sqlite') {
+        if (isSqlite()) {
             $db->exec('BEGIN IMMEDIATE');
             return true;
         }
@@ -720,6 +720,6 @@ final class NormalizedStore {
 
     private static function identifier(string $name): string {
         if (!preg_match('/^[a-z_][a-z0-9_]*$/', $name)) throw new InvalidArgumentException('Identifier SQL tidak valid.');
-        return DB_DRIVER === 'sqlite' ? '"' . $name . '"' : '`' . $name . '`';
+        return isSqlite() ? '"' . $name . '"' : '`' . $name . '`';
     }
 }

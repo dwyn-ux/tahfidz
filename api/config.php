@@ -172,6 +172,17 @@ function masterPdo(): PDO {
     }
     return $p;
 }
+function openTenantSqlitePdo(string $path): PDO {
+    $dir = dirname($path);
+    if (!is_dir($dir)) @mkdir($dir, 0755, true);
+    $conn = new PDO('sqlite:' . $path, null, null, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    ]);
+    $conn->exec('PRAGMA foreign_keys = OFF');
+    $conn->exec('PRAGMA busy_timeout = 5000');
+    return $conn;
+}
 function pdo(): PDO {
     static $cache = [];
     $tid = currentTenantId();
@@ -179,17 +190,9 @@ function pdo(): PDO {
     if (!isset($cache[$key])) {
         if ($tid === null) {
             $cache[$key] = masterPdo();
-        } elseif (DB_DRIVER === 'sqlite') {
+        } elseif (DB_DRIVER === 'sqlite' || is_file(tenantSqlitePath($tid))) {
             $path = (string)($GLOBALS['__tenantDbPath'] ?? tenantSqlitePath($tid));
-            $dir = dirname($path);
-            if (!is_dir($dir)) @mkdir($dir, 0755, true);
-            $conn = new PDO('sqlite:' . $path, null, null, [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            ]);
-            $conn->exec('PRAGMA foreign_keys = OFF');
-            $conn->exec('PRAGMA busy_timeout = 5000');
-            $cache[$key] = $conn;
+            $cache[$key] = openTenantSqlitePdo($path);
         } else {
             $tenantDb = tenantDbName($tid);
             try {
@@ -198,17 +201,25 @@ function pdo(): PDO {
                     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 ]);
             } catch (Throwable $e) {
-                // Database tenant belum ada: buat sekali (butuh hak CREATE pada user DB).
-                $bootstrap = new PDO('mysql:host=' . DB_HOST . ';charset=' . DB_CHARSET, DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-                $bootstrap->exec('CREATE DATABASE IF NOT EXISTS `' . str_replace('`', '', $tenantDb) . '` CHARACTER SET ' . DB_CHARSET);
-                $cache[$key] = new PDO('mysql:host=' . DB_HOST . ';dbname=' . $tenantDb . ';charset=' . DB_CHARSET, DB_USER, DB_PASS, [
-                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                ]);
+                try {
+                    // Database tenant belum ada: buat sekali (butuh hak CREATE pada user DB).
+                    $bootstrap = new PDO('mysql:host=' . DB_HOST . ';charset=' . DB_CHARSET, DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                    $bootstrap->exec('CREATE DATABASE IF NOT EXISTS `' . str_replace('`', '', $tenantDb) . '` CHARACTER SET ' . DB_CHARSET);
+                    $cache[$key] = new PDO('mysql:host=' . DB_HOST . ';dbname=' . $tenantDb . ';charset=' . DB_CHARSET, DB_USER, DB_PASS, [
+                        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                    ]);
+                } catch (Throwable $e2) {
+                    // Shared hosting tidak mengizinkan CREATE DATABASE: fallback ke SQLite per tenant.
+                    $cache[$key] = openTenantSqlitePdo(tenantSqlitePath($tid));
+                }
             }
         }
     }
     return $cache[$key];
+}
+function isSqlite(): bool {
+    return pdo()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
 }
 function ensureTenantsTable(): void {
     $db = masterPdo();
@@ -284,7 +295,7 @@ function switchToMaster(): void { setTenantContext(null, null); }
 /** Siapkan skema lengkap di database tenant aktif (idempoten). */
 function initTenantDatabase(array $tenant): void {
     $db = pdo();
-    if (DB_DRIVER === 'sqlite') {
+    if (isSqlite()) {
         $db->exec('CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL, refId TEXT NULL)');
         $db->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username)');
         $db->exec('CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL)');
@@ -311,7 +322,7 @@ function initTenantDatabase(array $tenant): void {
 // Returns SQL that upserts a row by primary key `id`.
 function upsertSQL($table, $cols) {
     $placeholders = implode(', ', array_fill(0, count($cols), '?'));
-    if (DB_DRIVER === 'sqlite') {
+    if (isSqlite()) {
         $updates = implode(', ', array_map(fn($c) => "$c = excluded.$c", $cols));
         return "INSERT INTO $table (" . implode(', ', $cols) . ") VALUES ($placeholders)
             ON CONFLICT(id) DO UPDATE SET $updates";
@@ -322,7 +333,7 @@ function upsertSQL($table, $cols) {
 }
 function insertIgnoreSQL($table, $cols) {
     $placeholders = implode(', ', array_fill(0, count($cols), '?'));
-    if (DB_DRIVER === 'sqlite') {
+    if (isSqlite()) {
         return "INSERT OR IGNORE INTO $table (" . implode(', ', $cols) . ") VALUES ($placeholders)";
     }
     return "INSERT IGNORE INTO $table (" . implode(', ', $cols) . ") VALUES ($placeholders)";

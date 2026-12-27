@@ -55,7 +55,8 @@ switch ($action) {
             $u = $cand;
             $loginTenantId = (string)$scopedTenant['id'];
         } else {
-            $u = getUserByUsername($username);
+            $u = null;
+            try { $u = getUserByUsername($username); } catch (Throwable $e) { $u = null; }
             if ($u && !password_verify($b['password'] ?? '', $u['password'])) {
                 $u = null; // akun master ada tapi password salah: tetap coba tenant di bawah
             }
