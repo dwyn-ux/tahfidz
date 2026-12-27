@@ -1480,6 +1480,13 @@ function bootstrapData($user) {
             $stmt = pdo()->query("SELECT id, username, role, refId FROM users WHERE role != 'superuser'");
         }
         $db['users'] = $stmt->fetchAll();
+        $tid = currentTenantId();
+        if ($tid !== null && $tid !== '') {
+            $tRow = tenantById($tid);
+            if ($tRow && !empty($tRow['tenant_code'])) {
+                $db['tenantCode'] = (string)$tRow['tenant_code'];
+            }
+        }
         return $db;
     }
 

@@ -4248,11 +4248,25 @@ const Admin = (() => {
         <div class="section-title">Akun Admin</div>
         <div class="row" style="justify-content:space-between;padding:6px 0"><span class="muted">Username</span><b>${UI.esc(_akun.username)}</b></div>
         <div class="row" style="justify-content:space-between;padding:6px 0"><span class="muted">Peran</span><b>Admin</b></div>
+        ${db.tenantCode ? `<div class="row" style="justify-content:space-between;padding:6px 0"><span class="muted">Kode Lembaga</span><b>${UI.esc(db.tenantCode)}</b></div>` : ''}
         <div class="row" style="justify-content:space-between;padding:6px 0"><span class="muted">Password</span><b>••••••••</b></div>
         <div class="row mt">
           <button class="clay-btn secondary" id="btn-ganti-pass-admin">Ganti Password Admin</button>
         </div>
-        <div class="muted" style="font-size:12px;margin-top:8px">Tombol yang sama juga ada di kotak user pada sidebar.</div>
+        <div class="muted" style="font-size:12px;margin-top:8px">Tombol yang sama juga ada di kotak user pada sidebar. Jika Anda masuk lewat Gmail dan belum tahu password lama, gunakan tombol <b>Reset Sandi</b> di daftar Admin Lembaga di bawah.</div>
+      </div>
+      <div class="clay-card mb">
+        <div class="row center" style="justify-content:space-between;align-items:center">
+          <div class="section-title" style="margin:0">Kelola Akun Admin Lembaga</div>
+          <button class="clay-btn sm primary" id="btn-tambah-admin-lembaga" type="button">+ Tambah Admin</button>
+        </div>
+        <div class="muted" style="font-size:12px;margin:6px 0 12px">
+          Kelola akun admin pengelola lembaga Anda sendiri (tambah admin pendamping, atur/reset password login, atau hapus admin lain).
+        </div>
+        <div class="table-wrap"><table class="clay-table">
+          <thead><tr><th>Username / Email</th><th>Peran</th><th>Aksi</th></tr></thead>
+          <tbody id="list-admin-lembaga"></tbody>
+        </table></div>
       </div>
       <div class="clay-card mb" ${Store.hasFeature('liveMonitor') ? '' : 'style="display:none"'}>
         <div class="row center" style="justify-content:space-between;align-items:center">
@@ -4573,6 +4587,108 @@ const Admin = (() => {
               UI.closeModal();
               UI.toast('Akun pengawas berhasil dibuat', 'success');
               renderPengawasAccounts();
+            }}
+          ]
+        });
+      };
+    }
+
+    function renderAdminAccounts() {
+      const tbody = document.getElementById('list-admin-lembaga');
+      if (!tbody) return;
+      const list = (db.users || []).filter(u => u.role === 'admin');
+      tbody.innerHTML = list.length ? list.map(u => `
+        <tr>
+          <td><b>${UI.esc(u.username)}</b>${u.id === _sesi.userId ? ' <span class="badge green sm">Saya</span>' : ''}</td>
+          <td><span class="badge blue sm">ADMIN</span></td>
+          <td>
+            <div class="row" style="gap:6px">
+              <button class="clay-btn sm ghost" type="button" data-reset-adm="${u.id}">Reset Sandi</button>
+              ${u.id !== _sesi.userId && list.length > 1 ? `<button class="clay-btn sm danger" type="button" data-del-adm="${u.id}">Hapus</button>` : ''}
+            </div>
+          </td>
+        </tr>
+      `).join('') : '<tr><td colspan="3"><div class="empty">Belum ada akun admin.</div></td></tr>';
+
+      tbody.querySelectorAll('[data-reset-adm]').forEach(btn => {
+        btn.onclick = () => {
+          const uObj = db.users.find(x => x.id === btn.dataset.resetAdm);
+          if (!uObj) return;
+          UI.openModal({
+            title: 'Atur / Reset Password Admin: ' + uObj.username,
+            bodyHTML: `
+              <div class="field">
+                <label class="field-label">Password Baru</label>
+                <input type="password" class="clay-input" id="reset-adm-pass" placeholder="Minimal 6 karakter" autocomplete="new-password">
+              </div>
+            `,
+            actions: [
+              { label: 'Batal', role: 'cancel' },
+              { label: 'Simpan', role: 'primary', onClick: async (modal) => {
+                const pass = modal.querySelector('#reset-adm-pass').value;
+                if (!pass || pass.length < 6) { UI.toast('Password minimal 6 karakter', 'error'); return; }
+                uObj.password = pass;
+                await Store.save();
+                UI.closeModal();
+                UI.toast('Password admin berhasil diperbarui', 'success');
+              }}
+            ]
+          });
+        };
+      });
+
+      tbody.querySelectorAll('[data-del-adm]').forEach(btn => {
+        btn.onclick = () => {
+          const uId = btn.dataset.delAdm;
+          const uObj = db.users.find(x => x.id === uId);
+          if (!uObj || uObj.id === _sesi.userId) return;
+          UI.confirmDialog('Hapus Akun Admin', `Yakin ingin menghapus akun admin <b>${UI.esc(uObj.username)}</b>?`, async () => {
+            db.users = db.users.filter(x => x.id !== uId);
+            await Store.save();
+            UI.toast('Akun admin dihapus', 'info');
+            renderAdminAccounts();
+          });
+        };
+      });
+    }
+    renderAdminAccounts();
+
+    const btnAddAdminLembaga = document.getElementById('btn-tambah-admin-lembaga');
+    if (btnAddAdminLembaga) {
+      btnAddAdminLembaga.onclick = () => {
+        UI.openModal({
+          title: 'Tambah Akun Admin Lembaga',
+          bodyHTML: `
+            <div class="field">
+              <label class="field-label">Username / Email</label>
+              <input class="clay-input" id="new-adm-user" placeholder="Contoh: admin2 atau email@gmail.com" autocomplete="off">
+            </div>
+            <div class="field mt">
+              <label class="field-label">Password</label>
+              <input type="password" class="clay-input" id="new-adm-pass" placeholder="Minimal 6 karakter" autocomplete="new-password">
+            </div>
+          `,
+          actions: [
+            { label: 'Batal', role: 'cancel' },
+            { label: 'Buat Akun', role: 'primary', onClick: async (modal) => {
+              const uName = modal.querySelector('#new-adm-user').value.trim();
+              const uPass = modal.querySelector('#new-adm-pass').value;
+              if (!uName || uName.length < 3) { UI.toast('Username minimal 3 karakter', 'error'); return; }
+              if (!uPass || uPass.length < 6) { UI.toast('Password minimal 6 karakter', 'error'); return; }
+              if (db.users.some(x => x.username.toLowerCase() === uName.toLowerCase())) {
+                UI.toast('Username sudah digunakan', 'error'); return;
+              }
+              db.users.push({
+                id: Store.uid('usr'),
+                username: uName,
+                password: uPass,
+                role: 'admin',
+                refId: null
+              });
+              await Store.save();
+              UI.closeModal();
+              UI.toast('Akun admin berhasil dibuat', 'success');
+              renderAdminAccounts();
             }}
           ]
         });

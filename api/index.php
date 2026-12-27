@@ -71,6 +71,22 @@ switch ($action) {
                         break;
                     }
                 }
+                if (!$u && filter_var($username, FILTER_VALIDATE_EMAIL)) {
+                    // Izinkan login form memakai email Gmail pendaftar meskipun username adminnya dikustomisasi.
+                    $emailTenant = tenantByEmail(strtolower($username));
+                    if ($emailTenant) {
+                        switchToTenant($emailTenant);
+                        $stmtAdm = pdo()->query("SELECT * FROM users WHERE role = 'admin' ORDER BY id");
+                        foreach ($stmtAdm->fetchAll() as $adm) {
+                            if (password_verify($b['password'] ?? '', $adm['password'])) {
+                                $u = $adm;
+                                $loginTenantId = (string)$emailTenant['id'];
+                                break;
+                            }
+                        }
+                        if (!$u) switchToMaster();
+                    }
+                }
                 if (!$u) switchToMaster();
             }
             if (!$u) {
@@ -146,6 +162,10 @@ switch ($action) {
         if ($pEmail === '' || filter_var($pEmail, FILTER_VALIDATE_EMAIL) === false) err('Email admin tidak valid.', 400);
         $pLicense = trim((string)($pb['licenseKey'] ?? ''));
         $pLembaga = trim((string)($pb['lembaga'] ?? ''));
+        $pPassword = (string)($pb['password'] ?? '');
+        $pUsername = trim((string)($pb['username'] ?? ''));
+        if ($pUsername === '') $pUsername = $pEmail;
+        $pTenantCode = strtolower(preg_replace('/[^a-z0-9\-]/', '', strtolower(trim((string)($pb['tenantCode'] ?? '')))) ?? '');
         // Multi-tenant: satu email admin = satu lembaga = satu database tenant,
         // dibuat otomatis di sini (tanpa sentuhan manual di server).
         $tenant = tenantByEmail($pEmail);
@@ -159,7 +179,9 @@ switch ($action) {
         $tenantCreated = false;
         if (!$tenant) {
             $tenantId = 'lgm_' . bin2hex(random_bytes(5));
-            $tenantCode = generateTenantCode($pLembaga);
+            $tenantCode = ($pTenantCode !== '' && preg_match('/^[a-z0-9][a-z0-9\-]{1,22}[a-z0-9]$/', $pTenantCode) && !tenantByCode($pTenantCode))
+                ? $pTenantCode
+                : generateTenantCode($pLembaga);
             $dbFile = DB_DRIVER === 'sqlite' ? tenantSqlitePath($tenantId) : tenantDbName($tenantId);
             masterPdo()->prepare('INSERT INTO tenants (id, lembaga, admin_email, license_key, tenant_code, db_file, status, created_at) VALUES (?,?,?,?,?,?,?,?)')
                 ->execute([$tenantId, $pLembaga, $pEmail, $pLicense, $tenantCode, $dbFile, 'active', date('Y-m-d H:i:s')]);
@@ -171,25 +193,47 @@ switch ($action) {
         $tenantId = (string)$tenant['id'];
         switchToTenant($tenant);
         initTenantDatabase($tenant);
-        $pu = getUserByUsername($pEmail);
+        $pu = getUserByUsername($pUsername) ?: getUserByUsername($pEmail);
+        if (!$pu) {
+            $stmtAdm = pdo()->query("SELECT * FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+            $pu = $stmtAdm->fetch() ?: null;
+        }
         if ($pu) {
             if (!in_array((string)($pu['role'] ?? ''), ['admin', 'superuser'], true)) {
-                err('Username email tersebut sudah dipakai akun non-admin di aplikasi ini.', 409);
+                err('Username tersebut sudah dipakai akun non-admin di aplikasi ini.', 409);
             }
-            send(['ok' => true, 'created' => false, 'exists' => true, 'tenant' => $tenantId, 'tenantCode' => (string)($tenant['tenant_code'] ?? ''), 'tenantCreated' => $tenantCreated, 'email' => $pEmail, 'role' => (string)$pu['role']]);
+            $updatedFields = [];
+            $updatedParams = [];
+            if ($pPassword !== '' && strlen($pPassword) >= 6) {
+                $updatedFields[] = 'password = ?';
+                $updatedParams[] = password_hash($pPassword, PASSWORD_DEFAULT);
+            }
+            if ($pUsername !== '' && $pUsername !== (string)$pu['username'] && !getUserByUsername($pUsername)) {
+                $updatedFields[] = 'username = ?';
+                $updatedParams[] = $pUsername;
+                $pu['username'] = $pUsername;
+            }
+            if ($updatedFields !== []) {
+                $updatedParams[] = $pu['id'];
+                pdo()->prepare('UPDATE users SET ' . implode(', ', $updatedFields) . ' WHERE id = ?')->execute($updatedParams);
+            }
+            send(['ok' => true, 'created' => false, 'exists' => true, 'tenant' => $tenantId, 'tenantCode' => (string)($tenant['tenant_code'] ?? ''), 'tenantCreated' => $tenantCreated, 'email' => $pEmail, 'adminUsername' => (string)$pu['username'], 'role' => (string)$pu['role']]);
         }
+        $hashedPass = ($pPassword !== '' && strlen($pPassword) >= 6)
+            ? password_hash($pPassword, PASSWORD_DEFAULT)
+            : password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT);
         $newUser = [
             'id' => uid('usr'),
-            'username' => $pEmail,
-            'password' => password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT),
+            'username' => $pUsername,
+            'password' => $hashedPass,
             'role' => 'admin',
             'refId' => null,
         ];
         $ins = pdo()->prepare(insertIgnoreSQL('users', ['id', 'username', 'password', 'role', 'refId']));
         $ins->execute([$newUser['id'], $newUser['username'], $newUser['password'], $newUser['role'], $newUser['refId']]);
-        $createdUser = getUserByUsername($pEmail);
+        $createdUser = getUserByUsername($pUsername);
         if (!$createdUser) err('Gagal membuat akun admin di aplikasi.', 500);
-        send(['ok' => true, 'created' => true, 'exists' => false, 'tenant' => $tenantId, 'tenantCode' => (string)($tenant['tenant_code'] ?? ''), 'tenantCreated' => true, 'email' => $pEmail, 'role' => 'admin']);
+        send(['ok' => true, 'created' => true, 'exists' => false, 'tenant' => $tenantId, 'tenantCode' => (string)($tenant['tenant_code'] ?? ''), 'tenantCreated' => true, 'email' => $pEmail, 'adminUsername' => $pUsername, 'role' => 'admin']);
         break;
 
     case 'google_login':
@@ -212,6 +256,10 @@ switch ($action) {
                 $loginTenantId = (string)$tenantRowG['id'];
                 initTenantDatabase($tenantRowG);
                 $u = getUserByUsername($email);
+                if (!$u) {
+                    // Pakai akun admin yang sudah ada di tenant ini (mis. jika pendaftar memilih username kustom).
+                    $u = pdo()->query("SELECT * FROM users WHERE role = 'admin' ORDER BY id LIMIT 1")->fetch() ?: null;
+                }
                 if (!$u) {
                     $u = [
                         'id' => uid('usr'),
