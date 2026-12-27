@@ -194,6 +194,28 @@ switch ($action) {
         $tenantId = (string)$tenant['id'];
         switchToTenant($tenant);
         initTenantDatabase($tenant);
+        if ($pLicense !== '' && trim((string)($tenant['license_key'] ?? '')) === '') {
+            masterPdo()->prepare("UPDATE tenants SET license_key = ? WHERE id = ? AND (license_key IS NULL OR license_key = '')")->execute([$pLicense, $tenantId]);
+        }
+        $curSettings = getSettingsStored();
+        if ($pLicense !== '' && trim((string)($curSettings['_licenseKey'] ?? '')) !== $pLicense) {
+            $curSettings['_licenseKey'] = $pLicense;
+            saveSettings($curSettings);
+        }
+        if (is_array($pb['flags'] ?? null)) {
+            $pStatus = trim((string)($pb['status'] ?? 'active'));
+            $syncedSettings = applyLicenseHubPayload($curSettings, [
+                'flags' => $pb['flags'],
+                'status' => $pStatus,
+                'active' => $pStatus !== 'suspended' && $pStatus !== 'expired',
+                'activeUntil' => trim((string)($pb['activeUntil'] ?? '')),
+                'billingCycle' => trim((string)($pb['billingCycle'] ?? '')),
+                'lembaga' => $pLembaga,
+            ]);
+            saveSettings($syncedSettings);
+        } else {
+            syncLicenseHub($curSettings, true);
+        }
         $pu = getUserByUsername($pUsername) ?: getUserByUsername($pEmail);
         if (!$pu) {
             $stmtAdm = pdo()->query("SELECT * FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
