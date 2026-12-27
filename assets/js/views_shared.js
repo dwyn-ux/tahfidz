@@ -125,6 +125,16 @@ const Shared = (() => {
       </nav>
     ` : '';
 
+    const proKeys = ['spp', 'raport', 'portalWali', 'presensi', 'mutqin', 'murojaah', 'talim', 'liveMonitor', 'rekapSetoran', 'laporanPdf'];
+    const isPremium = proKeys.some(k => Store.hasFeature(k));
+    const planLabel = isPremium ? 'Premium' : 'Free';
+    const planIcon = isPremium
+      ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm0 2h14v2H5v-2z"/></svg>'
+      : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg>';
+    const planBadgeStyle = isPremium
+      ? 'background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-weight:700'
+      : 'background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;font-weight:600';
+
     document.getElementById('app').innerHTML = `
       <div class="app-shell">
         <div class="scrim" id="scrim"></div>
@@ -165,6 +175,9 @@ const Shared = (() => {
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:8px">
+              <button class="clay-btn sm ghost" id="btn-topbar-plan" type="button" title="Status Akun: ${planLabel}" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:5px 10px;border-radius:999px;${planBadgeStyle}">
+                ${planIcon}<span>${planLabel}</span>
+              </button>
               ${Store.hasFeature('notifikasi') ? `<button class="clay-btn sm ghost" id="btn-topbar-notif-perm" title="Notifikasi Sistem" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:6px 10px">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> <span id="topbar-notif-label">Notif</span>
               </button>` : ''}
@@ -179,6 +192,56 @@ const Shared = (() => {
     // PWA Install & Notifikasi
     const pwaInstallBtn = document.getElementById('btn-pwa-install');
     if (pwaInstallBtn) pwaInstallBtn.onclick = () => PWA.promptInstall();
+
+    const planBtn = document.getElementById('btn-topbar-plan');
+    if (planBtn) {
+      planBtn.onclick = () => {
+        const sub = (db.settings && db.settings.subscription) || {};
+        const validTxt = sub.validUntil ? UI.fmtDate(sub.validUntil) : 'Tanpa Batas';
+        const activePros = proKeys.filter(k => Store.hasFeature(k));
+        UI.openModal({
+          title: 'Status Akun: ' + planLabel,
+          bodyHTML: `
+            <div class="clay-card pad-sm" style="background:var(--bg);margin-bottom:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                <span class="muted">Paket Aktif</span>
+                <span class="badge ${isPremium ? 'warn' : 'gray'}">${planLabel.toUpperCase()}</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span class="muted">Masa Aktif</span>
+                <b>${isPremium ? UI.esc(validTxt) : 'Gratis (Fitur Dasar)'}</b>
+              </div>
+            </div>
+            <div style="font-size:13px;line-height:1.6;color:var(--text-soft)">
+              ${isPremium
+                ? `Seluruh fitur pro aktif (${activePros.length} modul terbuka).`
+                : 'Akun saat ini berada di paket <b>Free</b> (fitur dasar). Jika baru saja membayar Premium, klik <b>Sinkronkan Status</b> di bawah.'}
+            </div>
+          `,
+          actions: [
+            ...(role === 'admin' ? [{
+              label: 'Sinkronkan Status',
+              cls: 'primary',
+              onClick: async (modal, close) => {
+                try {
+                  const res = await Store.api('license_sync', { method: 'POST' });
+                  if (res && res.ok) {
+                    UI.toast('Status paket tersinkron! Memuat ulang…', 'success');
+                    close();
+                    setTimeout(() => window.location.reload(), 450);
+                  } else {
+                    UI.toast((res && res.error) ? ('Gagal sinkron: ' + res.error) : 'Belum ada perubahan lisensi.', 'info');
+                  }
+                } catch (e) {
+                  UI.toast((e && e.message) || 'Gagal menyinkronkan status paket.', 'error');
+                }
+              }
+            }] : []),
+            { label: 'Tutup', cls: 'ghost', onClick: (m, c) => c() }
+          ]
+        });
+      };
+    }
 
     const notifBtn = document.getElementById('btn-topbar-notif-perm');
     const notifLabel = document.getElementById('topbar-notif-label');
