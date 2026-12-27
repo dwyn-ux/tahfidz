@@ -161,6 +161,7 @@ function masterPdo(): PDO {
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             ]);
             $p->exec('PRAGMA foreign_keys = OFF');
+            $p->exec('PRAGMA busy_timeout = 5000');
         } else {
             $dsn = 'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=' . DB_CHARSET;
             $p = new PDO($dsn, DB_USER, DB_PASS, [
@@ -187,6 +188,7 @@ function pdo(): PDO {
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             ]);
             $conn->exec('PRAGMA foreign_keys = OFF');
+            $conn->exec('PRAGMA busy_timeout = 5000');
             $cache[$key] = $conn;
         } else {
             $tenantDb = tenantDbName($tid);
