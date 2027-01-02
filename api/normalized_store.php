@@ -12,7 +12,7 @@ final class NormalizedStore {
     // dinaikkan setiap kali ada tabel baru; ensureSchema() bersifat
     // idempotent (CREATE TABLE IF NOT EXISTS + kolom aditif), jadi instalasi
     // lama otomatis mendapat tabel baru tanpa kehilangan data.
-    public const UPGRADE_NAME = '2026_11_raport_table';
+    public const UPGRADE_NAME = '2027_01_psb_table';
 
     /**
      * Pemetaan nama rekaman yang dipakai frontend ke tabel dan kolom SQL.
@@ -223,6 +223,17 @@ final class NormalizedStore {
                     'jumlah' => ['jumlah', $integer], 'waktu' => ['waktu', $timestamp],
                 ],
                 'indexes' => [['trigger_name', 'tanggal']],
+            ],
+            'psbPendaftar' => [
+                'table' => 'psb_pendaftar',
+                'fields' => [
+                    'kode' => ['kode', $short], 'nama' => ['nama', $short], 'jk' => ['jk', $short],
+                    'jenjang' => ['jenjang', $short], 'program' => ['program', $short],
+                    'asalSekolah' => ['asal_sekolah', $short], 'alamat' => ['alamat', $text],
+                    'tanggalDaftar' => ['tanggal_daftar', $date], 'status' => ['status', $short],
+                    'tahunAjaran' => ['tahun_ajaran', $short], '_created' => ['created_ms', $integer],
+                ],
+                'indexes' => [['kode'], ['tanggal_daftar'], ['jenjang'], ['status']],
             ],
         ];
         return $definitions;

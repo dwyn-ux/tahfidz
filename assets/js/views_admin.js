@@ -4314,6 +4314,26 @@ const Admin = (() => {
           <tbody id="set-sesi-body"></tbody>
         </table></div>
       </div>
+      <div class="clay-card mb" style="margin-top:16px">
+        <div class="row center" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <div>
+            <div class="section-title" style="margin:0">Monitoring PSB (Halaman Publik Read-Only)</div>
+            <div class="muted" style="font-size:12px">Bagikan link berikut agar tim/pimpinan bisa melihat jumlah &amp; daftar pendaftar PSB tanpa perlu login.</div>
+          </div>
+          <div class="row center" style="gap:6px">
+            <button class="clay-btn sm ghost" type="button" id="btn-psb-copy">Salin Link</button>
+            <a class="clay-btn sm secondary" href="psb.html" target="_blank" rel="noopener">Buka PSB ↗</a>
+          </div>
+        </div>
+        <div class="row" style="gap:10px;flex-wrap:wrap">
+          <div style="flex:1;min-width:200px">${UI.field('Judul Halaman PSB', `<input class="clay-input" id="s-psb-judul" value="${UI.esc(s.psbJudul || 'Monitoring Pendaftaran Santri Baru (PSB)')}">`)}</div>
+          <div style="flex:2;min-width:240px">${UI.field('URL Sumber Data PSB (Google Sheets CSV / JSON API, Opsional)', `<input class="clay-input" id="s-psb-url" value="${UI.esc(s.psbSourceUrl || '')}" placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv">`)}</div>
+        </div>
+        <div class="row center" style="justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:6px">
+          <div class="muted" style="font-size:11.5px">Jika belum pakai link Google Sheets/API, import data pendaftar CSV secara manual di sini:</div>
+          <button class="clay-btn sm ghost" type="button" id="btn-psb-import">Import CSV Pendaftar PSB</button>
+        </div>
+      </div>
       </div>
       <div data-set-panel="kelas" style="display:none">
       <div class="clay-card mb">
@@ -5009,6 +5029,10 @@ const Admin = (() => {
       db.settings.jabatanPimpinanArab = (document.getElementById('s-jabatan-pimpinan-arab')?.value || '').trim();
       db.settings.namaPimpinan = (document.getElementById('s-nama-pimpinan')?.value || '').trim();
       db.settings.namaPimpinanArab = (document.getElementById('s-nama-pimpinan-arab')?.value || '').trim();
+      const psbJudulEl = document.getElementById('s-psb-judul');
+      if (psbJudulEl) db.settings.psbJudul = psbJudulEl.value.trim();
+      const psbUrlEl = document.getElementById('s-psb-url');
+      if (psbUrlEl) db.settings.psbSourceUrl = psbUrlEl.value.trim();
       const rpModelEl = document.getElementById('s-raport-model');
       if (rpModelEl) db.settings.raportModel = ['model1', 'model2', 'model3'].includes(rpModelEl.value) ? rpModelEl.value : 'model1';
       const rpPaperEl = document.getElementById('s-raport-paper');
@@ -5061,6 +5085,47 @@ const Admin = (() => {
       db.settings.ttdPimpinan = _ttdPimpinanData || '';
       db.settings.capLembaga = _capLembagaData || '';
       Store.save(); Store.log('Update settings'); UI.toast('Settings tersimpan', 'success');
+    };
+    const btnPsbCopy = document.getElementById('btn-psb-copy');
+    if (btnPsbCopy) btnPsbCopy.onclick = async () => {
+      const link = new URL('psb.html', window.location.href).href;
+      try { await navigator.clipboard.writeText(link); UI.toast('Link monitoring PSB disalin ✓', 'success'); }
+      catch (_) { UI.toast('Link: ' + link, 'info'); }
+    };
+    const btnPsbImport = document.getElementById('btn-psb-import');
+    if (btnPsbImport) btnPsbImport.onclick = () => {
+      const modal = UI.openModal({
+        title: 'Import Data Pendaftar PSB (CSV)',
+        sub: 'Data akan ditampilkan secara read-only di halaman publik psb.html',
+        bodyHTML: `
+          <div class="muted" style="font-size:12px;margin-bottom:8px">Gunakan header kolom seperti: <b>No Daftar, Tanggal Daftar, Nama, JK (L/P), Jenjang, Program, Asal Sekolah, Alamat, Status</b>.</div>
+          <input class="clay-input" id="psb-imp-file" type="file" accept=".csv,.tsv,.txt,text/csv">
+          <textarea class="clay-textarea mt" id="psb-imp-raw" rows="7" placeholder="No Daftar,Tanggal Daftar,Nama,JK,Jenjang,Program,Asal Sekolah,Alamat,Status&#10;PSB-001,2027-01-02,Ahmad Fauzan,L,SMP,Tahfidz Reguler,SDIT Harapan,Sleman,Terverifikasi"></textarea>`,
+        actions: [
+          { label: 'Batal', cls: 'ghost', onClick: (m, c) => c() },
+          { label: 'Import & Tampilkan', cls: 'primary', onClick: async (m, c) => {
+            const raw = m.querySelector('#psb-imp-raw').value.trim();
+            const parsed = parseImportRows(raw);
+            if (parsed.length < 2) { UI.toast('Tempel minimal header dan 1 baris data pendaftar', 'error'); return; }
+            const headers = parsed[0].map(h => h.trim());
+            const rows = parsed.slice(1).map(cols => {
+              const obj = {};
+              headers.forEach((h, i) => { if (h) obj[h] = (cols[i] || '').trim(); });
+              return obj;
+            }).filter(r => Object.values(r).some(Boolean));
+            const res = await Store.api('psb_import', { method: 'POST', body: { mode: 'replace', rows } });
+            if (res && res.ok) {
+              UI.toast(`${res.count} pendaftar PSB diimport ✓`, 'success');
+              c();
+            }
+          } }
+        ]
+      });
+      modal.modal.querySelector('#psb-imp-file').onchange = async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        modal.modal.querySelector('#psb-imp-raw').value = await f.text();
+      };
     };
     document.getElementById('btn-backup').onclick = () => {
       const data = JSON.stringify(Store.get());

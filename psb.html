@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Monitoring PSB — Tahfidzku</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230d9488%22/><path d=%22M7 9a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v14a3 3 0 0 0-3-3H10a3 3 0 0 0-3 3V9z%22 fill=%22none%22 stroke=%22white%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/style.css?v=40" />
+  <style>
+    .psb-wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
+    .psb-hero { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+    .psb-brand { display: flex; align-items: center; gap: 12px; }
+    .psb-logo { width: 52px; height: 52px; border-radius: 12px; background: var(--bg, #f1f5f9); border: 1px solid var(--border); display: grid; place-items: center; overflow: hidden; flex-shrink: 0; }
+    .psb-logo img { width: 100%; height: 100%; object-fit: contain; }
+    .psb-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .psb-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: #fff; font-size: 12.5px; color: var(--text); }
+    .psb-chip b { color: var(--primary); }
+    .psb-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end; }
+    .psb-readonly-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #0f766e; background: #ccfbf1; padding: 4px 10px; border-radius: 999px; }
+    @media (max-width: 720px) {
+      .psb-wrap { padding: 12px 10px 36px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="psb-wrap">
+    <div class="clay-card mb" id="psb-header-card">
+      <div class="psb-hero">
+        <div class="psb-brand">
+          <div class="psb-logo" id="psb-logo-box">
+            <span style="font-weight:700;font-size:20px;color:var(--primary)">PSB</span>
+          </div>
+          <div>
+            <div class="psb-readonly-pill">Hanya Lihat (Read-Only)</div>
+            <h1 style="font-size:20px;margin:4px 0 2px;line-height:1.25" id="psb-title">Monitoring Pendaftaran Santri Baru (PSB)</h1>
+            <div class="muted" style="font-size:13px" id="psb-subtitle">Memuat informasi lembaga...</div>
+          </div>
+        </div>
+        <div class="row center" style="gap:8px;flex-wrap:wrap">
+          <span class="muted" style="font-size:12px" id="psb-updated">-</span>
+          <button class="clay-btn secondary sm" type="button" id="psb-refresh-btn">Muat Ulang</button>
+        </div>
+      </div>
+      <div id="psb-warning" style="display:none;margin-top:10px;padding:9px 12px;border-radius:10px;background:#fef3c7;border:1px solid #fde68a;color:#92400e;font-size:12.5px"></div>
+    </div>
+
+    <div class="grid kpi mb" id="psb-kpi"></div>
+
+    <div class="clay-card mb" id="psb-breakdown-card" style="display:none">
+      <div class="section-title" style="margin-bottom:4px">Ringkasan per Jenjang &amp; Status</div>
+      <div class="psb-chips" id="psb-jenjang-chips"></div>
+      <div class="psb-chips" id="psb-status-chips"></div>
+    </div>
+
+    <div class="clay-card mb">
+      <div class="psb-filters">
+        <div style="grid-column: span 2 / auto">
+          <label class="field-label" for="psb-search">Cari Pendaftar</label>
+          <input class="clay-input" type="search" id="psb-search" placeholder="Cari nama, no. pendaftaran, asal sekolah, alamat..." autocomplete="off" />
+        </div>
+        <div>
+          <label class="field-label" for="psb-filter-jenjang">Jenjang / Tingkat</label>
+          <select class="clay-select" id="psb-filter-jenjang"><option value="">Semua Jenjang</option></select>
+        </div>
+        <div>
+          <label class="field-label" for="psb-filter-jk">Putra / Putri</label>
+          <select class="clay-select" id="psb-filter-jk">
+            <option value="">Semua</option>
+            <option value="L">Putra (L)</option>
+            <option value="P">Putri (P)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="psb-filter-status">Status</label>
+          <select class="clay-select" id="psb-filter-status"><option value="">Semua Status</option></select>
+        </div>
+      </div>
+    </div>
+
+    <div class="clay-card">
+      <div class="row center" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <div class="section-title" style="margin:0">Daftar Pendaftar PSB</div>
+        <span class="badge blue" id="psb-list-count">0 pendaftar</span>
+      </div>
+      <div class="table-wrap">
+        <table class="clay-table table-wide">
+          <thead>
+            <tr>
+              <th class="center" style="width:54px">No</th>
+              <th>No. Daftar</th>
+              <th>Tgl Daftar</th>
+              <th>Nama Pendaftar</th>
+              <th class="center">JK</th>
+              <th>Jenjang / Program</th>
+              <th>Asal Sekolah</th>
+              <th>Domisili</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="psb-tbody">
+            <tr><td colspan="9"><div class="empty">Memuat data pendaftar...</div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const safeLogo = u => (/^(https?:|data:image\/|\/|\.\/|uploads\/)/i.test(String(u || '').trim()) ? String(u).trim() : '');
+      const fmtDate = iso => {
+        if (!iso) return '-';
+        const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (!m) return esc(iso);
+        const bln = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        return `${Number(m[3])} ${bln[Number(m[2]) - 1] || m[2]} ${m[1]}`;
+      };
+      const statusBadgeClass = st => {
+        const s = String(st || '').toLowerCase();
+        if (/diterima|lulus|lolos|terverifikasi|valid|aktif/.test(s)) return 'green';
+        if (/cadangan|proses|menunggu|verifikasi|pending/.test(s)) return 'warn';
+        if (/tolak|gugur|batal|tidak/.test(s)) return 'red';
+        return 'blue';
+      };
+
+      const elTitle = document.getElementById('psb-title');
+      const elSub = document.getElementById('psb-subtitle');
+      const elLogo = document.getElementById('psb-logo-box');
+      const elUpdated = document.getElementById('psb-updated');
+      const elWarn = document.getElementById('psb-warning');
+      const elKpi = document.getElementById('psb-kpi');
+      const elBreakCard = document.getElementById('psb-breakdown-card');
+      const elJenjangChips = document.getElementById('psb-jenjang-chips');
+      const elStatusChips = document.getElementById('psb-status-chips');
+      const elSearch = document.getElementById('psb-search');
+      const elJenjang = document.getElementById('psb-filter-jenjang');
+      const elJk = document.getElementById('psb-filter-jk');
+      const elStatus = document.getElementById('psb-filter-status');
+      const elCount = document.getElementById('psb-list-count');
+      const elTbody = document.getElementById('psb-tbody');
+      const elRefresh = document.getElementById('psb-refresh-btn');
+
+      let allItems = [];
+      let lastSummary = { total: 0, putra: 0, putri: 0, byStatus: [], byJenjang: [] };
+
+      function renderBreakdown() {
+        const jj = lastSummary.byJenjang || [];
+        const st = lastSummary.byStatus || [];
+        if (!jj.length && !st.length) {
+          elBreakCard.style.display = 'none';
+          return;
+        }
+        elBreakCard.style.display = '';
+        elJenjangChips.innerHTML = jj.map(x => `<span class="psb-chip">Jenjang ${esc(x.label)}: <b>${x.count}</b></span>`).join('');
+        elStatusChips.innerHTML = st.map(x => `<span class="psb-chip">Status ${esc(x.label)}: <b>${x.count}</b></span>`).join('');
+      }
+
+      function renderKpi(filteredCount) {
+        const total = Number(lastSummary.total || 0);
+        const putra = Number(lastSummary.putra || 0);
+        const putri = Number(lastSummary.putri || 0);
+        const diterima = (lastSummary.byStatus || [])
+          .filter(x => /diterima|lulus|lolos|terverifikasi/i.test(x.label))
+          .reduce((a, b) => a + Number(b.count || 0), 0);
+        elKpi.innerHTML = `
+          <div class="kpi-card">
+            <div class="kpi-label">Total Pendaftar</div>
+            <div class="kpi-val">${total}</div>
+            <div class="kpi-sub">${filteredCount !== total ? `${filteredCount} sesuai filter` : 'Seluruh pendaftar tercatat'}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Putra (L)</div>
+            <div class="kpi-val">${putra}</div>
+            <div class="kpi-sub">${total ? Math.round(putra * 100 / total) : 0}% dari total</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Putri (P)</div>
+            <div class="kpi-val">${putri}</div>
+            <div class="kpi-sub">${total ? Math.round(putri * 100 / total) : 0}% dari total</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Terverifikasi / Diterima</div>
+            <div class="kpi-val">${diterima}</div>
+            <div class="kpi-sub">Status lulus / terverifikasi</div>
+          </div>`;
+      }
+
+      function renderList() {
+        const term = (elSearch.value || '').trim().toLowerCase();
+        const fj = elJenjang.value;
+        const fjk = elJk.value;
+        const fst = elStatus.value;
+
+        const filtered = allItems.filter(it => {
+          if (fj && (it.jenjang || 'Lainnya') !== fj) return false;
+          if (fjk && it.jk !== fjk) return false;
+          if (fst && (it.status || 'Terdaftar') !== fst) return false;
+          if (term) {
+            const hay = [it.kode, it.nama, it.jenjang, it.program, it.asalSekolah, it.alamat, it.status].join(' ').toLowerCase();
+            if (!hay.includes(term)) return false;
+          }
+          return true;
+        });
+
+        renderKpi(filtered.length);
+        elCount.textContent = `${filtered.length} pendaftar${filtered.length !== allItems.length ? ` (dari ${allItems.length})` : ''}`;
+
+        if (!filtered.length) {
+          elTbody.innerHTML = `<tr><td colspan="9"><div class="empty">${allItems.length ? 'Tidak ada pendaftar yang cocok dengan filter.' : 'Belum ada data pendaftar PSB yang tersimpan atau terhubung.'}</div></td></tr>`;
+          return;
+        }
+
+        elTbody.innerHTML = filtered.map((it, idx) => {
+          const progLabel = [it.jenjang, it.program].filter(Boolean).join(' · ') || '-';
+          const jkLabel = it.jk === 'L' ? 'L' : (it.jk === 'P' ? 'P' : '-');
+          const stLabel = it.status || 'Terdaftar';
+          return `<tr>
+            <td class="center" data-label="No">${idx + 1}</td>
+            <td data-label="No. Daftar" style="white-space:nowrap"><code>${esc(it.kode || '-')}</code></td>
+            <td data-label="Tgl Daftar" style="white-space:nowrap">${fmtDate(it.tanggalDaftar)}</td>
+            <td data-label="Nama Pendaftar"><b>${esc(it.nama)}</b>${it.tahunAjaran ? `<div class="muted" style="font-size:11px">${esc(it.tahunAjaran)}</div>` : ''}</td>
+            <td class="center" data-label="JK">${esc(jkLabel)}</td>
+            <td data-label="Jenjang / Program">${esc(progLabel)}</td>
+            <td data-label="Asal Sekolah">${esc(it.asalSekolah || '-')}</td>
+            <td data-label="Domisili">${esc(it.alamat || '-')}</td>
+            <td data-label="Status"><span class="badge ${statusBadgeClass(stLabel)}">${esc(stLabel)}</span></td>
+          </tr>`;
+        }).join('');
+      }
+
+      async function loadPsb() {
+        elRefresh.disabled = true;
+        elRefresh.textContent = 'Memuat...';
+        try {
+          const res = await fetch('api/index.php?action=psb_public&_=' + Date.now(), { cache: 'no-store' });
+          const data = await res.json();
+          if (!res.ok || !data || !data.ok) throw new Error((data && data.error) || 'Gagal memuat data PSB');
+
+          const lmb = data.lembaga || {};
+          elTitle.textContent = lmb.judul || 'Monitoring Pendaftaran Santri Baru (PSB)';
+          elSub.textContent = [lmb.nama, lmb.tahunAjaran ? `Tahun Ajaran ${lmb.tahunAjaran}` : ''].filter(Boolean).join(' · ') || 'Tahfidzku';
+          document.title = `${elTitle.textContent}${lmb.nama ? ' — ' + lmb.nama : ''}`;
+
+          const logo = safeLogo(lmb.logo);
+          if (logo) elLogo.innerHTML = `<img src="${esc(logo)}" alt="Logo">`;
+
+          if (data.warning) {
+            elWarn.textContent = data.warning;
+            elWarn.style.display = 'block';
+          } else {
+            elWarn.style.display = 'none';
+          }
+
+          if (data.updatedAt) {
+            const dt = new Date(data.updatedAt);
+            elUpdated.textContent = 'Diperbarui ' + dt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+          }
+
+          lastSummary = data.summary || { total: 0, putra: 0, putri: 0, byStatus: [], byJenjang: [] };
+          allItems = Array.isArray(data.items) ? data.items : [];
+
+          const prevJ = elJenjang.value;
+          const jjList = (lastSummary.byJenjang || []).map(x => x.label);
+          elJenjang.innerHTML = '<option value="">Semua Jenjang</option>' + jjList.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+          if (jjList.includes(prevJ)) elJenjang.value = prevJ;
+
+          const prevSt = elStatus.value;
+          const stList = (lastSummary.byStatus || []).map(x => x.label);
+          elStatus.innerHTML = '<option value="">Semua Status</option>' + stList.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+          if (stList.includes(prevSt)) elStatus.value = prevSt;
+
+          renderBreakdown();
+          renderList();
+        } catch (err) {
+          elTbody.innerHTML = `<tr><td colspan="9"><div class="empty">${esc(err.message || 'Gagal memuat data PSB')}</div></td></tr>`;
+        } finally {
+          elRefresh.disabled = false;
+          elRefresh.textContent = 'Muat Ulang';
+        }
+      }
+
+      elRefresh.onclick = loadPsb;
+      elSearch.oninput = renderList;
+      elJenjang.onchange = renderList;
+      elJk.onchange = renderList;
+      elStatus.onchange = renderList;
+      loadPsb();
+    })();
+  </script>
+</body>
+</html>

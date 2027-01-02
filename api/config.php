@@ -621,6 +621,8 @@ function getSettings(): array {
     $merged['raportModel'] = normalizeRaportModel($merged['raportModel'] ?? 'model1');
     $merged['raportPaper'] = normalizeRaportPaper($merged['raportPaper'] ?? 'A4');
     $merged['raportMargin'] = normalizeRaportMargin($merged['raportMargin'] ?? []);
+    $merged['psbSourceUrl'] = normalizePsbSourceUrl($merged['psbSourceUrl'] ?? '');
+    $merged['psbJudul'] = trim((string)($merged['psbJudul'] ?? ''));
     $merged['laporanSertakanKehadiran'] = normalizeBoolSetting($merged['laporanSertakanKehadiran'] ?? null, true);
     $merged['raportSertakanKehadiran'] = normalizeBoolSetting($merged['raportSertakanKehadiran'] ?? null, true);
     $merged['ujianMode'] = normalizeUjianMode($merged['ujianMode'] ?? 'halaqah');
@@ -635,6 +637,8 @@ function saveSettings(array $s) {
     $s['raportModel'] = normalizeRaportModel($s['raportModel'] ?? 'model1');
     $s['raportPaper'] = normalizeRaportPaper($s['raportPaper'] ?? 'A4');
     $s['raportMargin'] = normalizeRaportMargin($s['raportMargin'] ?? []);
+    $s['psbSourceUrl'] = normalizePsbSourceUrl($s['psbSourceUrl'] ?? '');
+    $s['psbJudul'] = trim((string)($s['psbJudul'] ?? ''));
     $s['laporanSertakanKehadiran'] = normalizeBoolSetting($s['laporanSertakanKehadiran'] ?? null, true);
     $s['raportSertakanKehadiran'] = normalizeBoolSetting($s['raportSertakanKehadiran'] ?? null, true);
     $s['ujianMode'] = normalizeUjianMode($s['ujianMode'] ?? 'halaqah');
@@ -712,6 +716,11 @@ function normalizeRaportMargin($raw): array {
         'left' => $clamp($r['left'] ?? 10),
     ];
 }
+function normalizePsbSourceUrl($raw): string {
+    $url = trim((string)$raw);
+    if ($url === '') return '';
+    return preg_match('#^https?://#i', $url) ? $url : '';
+}
 function defaultSettings(): array {
     return [
         'features' => defaultFeatures(),
@@ -737,6 +746,8 @@ function defaultSettings(): array {
         'raportSertakanKehadiran' => true,
         'ujianMode' => 'halaqah',
         'halaqahUjian' => [],
+        'psbSourceUrl' => '',
+        'psbJudul' => 'Monitoring Pendaftaran Santri Baru (PSB)',
         'tahunAjaran' => '2025/2026',
         'semester' => 'Ganjil',
         'standarPenilaian' => 'A (90-100), B (80-89), C (70-79), D (<70)',
@@ -788,8 +799,8 @@ function defaultSettings(): array {
 function publicSettings(array $s, string $role): array {
     $s['features'] = normalizeFeatureFlags($s['features'] ?? []);
     if ($role === 'admin' || $role === 'superuser') return $s;
-    // Non-admin: remove WhatsApp bridge credentials
-    unset($s['waBridgeUrl'], $s['waBridgeKey']);
+    // Non-admin: remove WhatsApp bridge credentials & PSB source URL
+    unset($s['waBridgeUrl'], $s['waBridgeKey'], $s['psbSourceUrl']);
     return $s;
 }
 

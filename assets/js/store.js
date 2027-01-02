@@ -180,6 +180,7 @@ const Store = (() => {
         laporanSertakanKehadiran: true,
         raportSertakanKehadiran: true,
         ujianMode: 'halaqah', halaqahUjian: [],
+        psbSourceUrl: '', psbJudul: 'Monitoring Pendaftaran Santri Baru (PSB)',
         tahunAjaran: '2025/2026', semester: 'Ganjil',
         standarPenilaian: 'A (90-100), B (80-89), C (70-79), D (<70)',
         jamBelajar: '07:00 - 09:00', sesiHalaqah: DEFAULT_SESI_HALAQAH.map(x => Object.assign({}, x)), tema: 'Claymorphism',

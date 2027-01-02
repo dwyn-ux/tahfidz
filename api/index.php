@@ -584,6 +584,116 @@ switch ($action) {
         send(['ok' => true, 'translatedText' => $translated, 'sourceLang' => $from, 'targetLang' => $to, 'engine' => $engine]);
         break;
 
+    /* ---------------- PSB MONITORING (PUBLIC READ-ONLY & ADMIN IMPORT) ---------------- */
+    case 'psb_public':
+        NormalizedStore::ensureUpgrade();
+        $rawSettings = getSettings();
+        $sourceUrl = normalizePsbSourceUrl($envVars['PSB_SOURCE_URL'] ?? ($rawSettings['psbSourceUrl'] ?? ''));
+        $rawRows = [];
+        $mode = 'local';
+        $sourceWarning = '';
+        if ($sourceUrl !== '') {
+            if (!psbExternalUrlAllowed($sourceUrl)) {
+                $sourceWarning = 'URL sumber PSB tidak valid atau mengarah ke jaringan lokal.';
+            } else {
+                $fetched = translateFetchUrl($sourceUrl);
+                if ($fetched !== null && trim($fetched) !== '') {
+                    $rawRows = psbParseExternalPayload($fetched);
+                    $mode = 'remote';
+                } else {
+                    $sourceWarning = 'Sumber data PSB eksternal belum terjangkau, menampilkan data tersimpan.';
+                }
+            }
+        }
+        if ($mode !== 'remote') {
+            $rawRows = getRecords('psbPendaftar');
+        }
+        $items = [];
+        foreach ($rawRows as $idx => $row) {
+            if (!is_array($row)) continue;
+            $clean = psbNormalizeRow($row, $idx);
+            if ($clean['nama'] === '' && $clean['kode'] === '') continue;
+            $items[] = $clean;
+        }
+        usort($items, static function (array $a, array $b): int {
+            $cmpDate = strcmp((string)$b['tanggalDaftar'], (string)$a['tanggalDaftar']);
+            if ($cmpDate !== 0) return $cmpDate;
+            $cmpTime = ((int)($b['_created'] ?? 0)) <=> ((int)($a['_created'] ?? 0));
+            if ($cmpTime !== 0) return $cmpTime;
+            return strcasecmp((string)$a['nama'], (string)$b['nama']);
+        });
+        $publicItems = array_map(static function (array $it): array {
+            unset($it['_created']);
+            return $it;
+        }, $items);
+
+        $putra = 0; $putri = 0;
+        $statusCounts = [];
+        $jenjangCounts = [];
+        foreach ($publicItems as $it) {
+            if ($it['jk'] === 'L') $putra++;
+            elseif ($it['jk'] === 'P') $putri++;
+            $st = $it['status'] !== '' ? $it['status'] : 'Terdaftar';
+            $statusCounts[$st] = ($statusCounts[$st] ?? 0) + 1;
+            $jj = $it['jenjang'] !== '' ? $it['jenjang'] : 'Lainnya';
+            $jenjangCounts[$jj] = ($jenjangCounts[$jj] ?? 0) + 1;
+        }
+        arsort($statusCounts);
+        arsort($jenjangCounts);
+
+        send([
+            'ok' => true,
+            'lembaga' => [
+                'nama' => (string)($rawSettings['namaLembaga'] ?? 'Lembaga Tahfidz'),
+                'logo' => (string)($rawSettings['logo'] ?? ''),
+                'judul' => trim((string)($rawSettings['psbJudul'] ?? '')) ?: 'Monitoring Pendaftaran Santri Baru (PSB)',
+                'tahunAjaran' => (string)($rawSettings['tahunAjaran'] ?? ''),
+                'mode' => $mode,
+            ],
+            'summary' => [
+                'total' => count($publicItems),
+                'putra' => $putra,
+                'putri' => $putri,
+                'byStatus' => array_map(fn($k, $v) => ['label' => $k, 'count' => $v], array_keys($statusCounts), $statusCounts),
+                'byJenjang' => array_map(fn($k, $v) => ['label' => $k, 'count' => $v], array_keys($jenjangCounts), $jenjangCounts),
+            ],
+            'items' => $publicItems,
+            'warning' => $sourceWarning,
+            'updatedAt' => gmdate('c'),
+        ]);
+        break;
+
+    case 'psb_import':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') err('Method not allowed', 405);
+        $psbKey = trim((string)($_SERVER['HTTP_X_PSB_KEY'] ?? ''));
+        $expectedPsbKey = trim((string)($envVars['PSB_SYNC_KEY'] ?? getenv('PSB_SYNC_KEY')));
+        $keyAuthorized = ($psbKey !== '' && strlen($expectedPsbKey) >= 16 && hash_equals($expectedPsbKey, $psbKey));
+        if (!$keyAuthorized) {
+            $u = requireAuth();
+            if (!in_array($u['role'], ['admin', 'superuser'], true)) err('Forbidden', 403);
+        }
+        NormalizedStore::ensureUpgrade();
+        $b = body();
+        $incomingRows = is_array($b['rows'] ?? null) ? $b['rows'] : [];
+        $mode = (($b['mode'] ?? 'replace') === 'upsert') ? 'upsert' : 'replace';
+        if ($mode === 'replace') {
+            foreach (getRecords('psbPendaftar') as $old) {
+                if (!empty($old['id'])) delRecord('psbPendaftar', (string)$old['id']);
+            }
+        }
+        $saved = 0;
+        $baseMs = (int)(microtime(true) * 1000);
+        foreach ($incomingRows as $idx => $raw) {
+            if (!is_array($raw)) continue;
+            $clean = psbNormalizeRow($raw, $idx, $baseMs - $idx);
+            if ($clean['nama'] === '') continue;
+            $id = $clean['id'];
+            putRecord('psbPendaftar', $id, $clean);
+            $saved++;
+        }
+        send(['ok' => true, 'count' => $saved]);
+        break;
+
     /* ---------------- PORTAL WALI GABUNGAN (Server-to-Server) ---------------- */
     case 'portal_santri_list':
         if (!portalKeyValid($envVars ?? [])) err('Unauthorized portal key', 401);
@@ -668,6 +778,113 @@ function translateFetchUrl(string $url): ?string {
     $ctx = stream_context_create(['http' => ['timeout' => 6, 'header' => "User-Agent: Mozilla/5.0\r\n"]]);
     $out = @file_get_contents($url, false, $ctx);
     return $out !== false ? (string)$out : null;
+}
+
+function psbExternalUrlAllowed(string $url): bool {
+    $parts = parse_url($url);
+    $scheme = strtolower((string)($parts['scheme'] ?? ''));
+    $host = strtolower((string)($parts['host'] ?? ''));
+    if (!in_array($scheme, ['http', 'https'], true) || $host === '') return false;
+    if ($host === 'localhost' || substr($host, -6) === '.local') return false;
+    $ip = filter_var($host, FILTER_VALIDATE_IP) ? $host : gethostbyname($host);
+    if (filter_var($ip, FILTER_VALIDATE_IP)) {
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+    }
+    return true;
+}
+
+function psbParseExternalPayload(string $raw): array {
+    $trimmed = ltrim($raw, "\xEF\xBB\xBF \t\r\n");
+    if ($trimmed === '') return [];
+    if ($trimmed[0] === '[' || $trimmed[0] === '{') {
+        $decoded = json_decode($trimmed, true);
+        if (is_array($decoded)) {
+            if (array_is_list($decoded)) return $decoded;
+            foreach (['items', 'data', 'pendaftar', 'rows', 'results'] as $key) {
+                if (isset($decoded[$key]) && is_array($decoded[$key])) return $decoded[$key];
+            }
+        }
+    }
+    // Parse CSV / TSV cleanly
+    $lines = preg_split("/\r\n|\n|\r/", $trimmed);
+    if (!$lines || count($lines) < 2) return [];
+    $delim = (substr_count($lines[0], ';') > substr_count($lines[0], ',')) ? ';' : ((substr_count($lines[0], "\t") > substr_count($lines[0], ',')) ? "\t" : ',');
+    $headers = str_getcsv(array_shift($lines), $delim);
+    if (!$headers) return [];
+    $headers = array_map(fn($h) => trim((string)$h), $headers);
+    $rows = [];
+    foreach ($lines as $line) {
+        if (trim($line) === '') continue;
+        $cols = str_getcsv($line, $delim);
+        $assoc = [];
+        foreach ($headers as $i => $h) {
+            if ($h === '') continue;
+            $assoc[$h] = trim((string)($cols[$i] ?? ''));
+        }
+        if ($assoc) $rows[] = $assoc;
+    }
+    return $rows;
+}
+
+function psbNormalizeRow(array $raw, int $idx = 0, ?int $defaultCreated = null): array {
+    $lower = [];
+    foreach ($raw as $k => $v) {
+        if (is_scalar($v) || $v === null) {
+            $normKey = strtolower(preg_replace('/[^a-z0-9]/i', '', (string)$k));
+            if ($normKey !== '') $lower[$normKey] = trim((string)$v);
+        }
+    }
+    $pick = static function (array $keys) use ($lower): string {
+        foreach ($keys as $k) {
+            if (isset($lower[$k]) && $lower[$k] !== '') return $lower[$k];
+        }
+        return '';
+    };
+    $nama = $pick(['nama', 'namalengkap', 'namasantri', 'namacalon', 'calonsantri', 'pendaftar', 'name', 'fullname']);
+    $kode = $pick(['kode', 'nopendaftaran', 'nodaftar', 'noreg', 'noregistrasi', 'nomor', 'code']);
+    $rawJk = strtoupper($pick(['jk', 'jeniskelamin', 'kelamin', 'gender', 'lp']));
+    $jk = '';
+    if ($rawJk !== '') {
+        if (in_array($rawJk, ['L', 'LAKI', 'LAKILAKI', 'PUTRA', 'M', 'MALE', 'LK'], true) || str_starts_with($rawJk, 'LAKI') || str_contains($rawJk, 'PUTRA')) $jk = 'L';
+        elseif (in_array($rawJk, ['P', 'PEREMPUAN', 'PUTRI', 'WANITA', 'F', 'FEMALE', 'PR'], true) || str_starts_with($rawJk, 'PEREMPUAN') || str_contains($rawJk, 'PUTRI')) $jk = 'P';
+    }
+    $jenjang = $pick(['jenjang', 'tingkat', 'level', 'pendidikan', 'unit']);
+    $program = $pick(['program', 'pilihanprogram', 'jurusan', 'jalur', 'kelas']);
+    $asal = $pick(['asalsekolah', 'sekolahasal', 'sekolah', 'asal']);
+    $alamat = $pick(['kota', 'kabupaten', 'asaldaerah', 'daerah', 'domisili', 'alamat']);
+    $rawDate = $pick(['tanggaldaftar', 'tgldaftar', 'tanggal', 'timestamp', 'createdat', 'waktu']);
+    $tgl = '';
+    if ($rawDate !== '') {
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})/', $rawDate, $m)) {
+            $tgl = $m[1];
+        } elseif (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/', $rawDate, $m)) {
+            $tgl = sprintf('%04d-%02d-%02d', (int)$m[3], (int)$m[2], (int)$m[1]);
+        } else {
+            $ts = strtotime($rawDate);
+            if ($ts) $tgl = date('Y-m-d', $ts);
+        }
+    }
+    $status = $pick(['status', 'statusseleksi', 'statuspendaftaran', 'keterangan']);
+    if ($status === '') $status = 'Terdaftar';
+    $ta = $pick(['tahunajaran', 'periode', 'gelombang', 'tahun']);
+    $id = trim((string)($raw['id'] ?? ''));
+    if ($id === '') $id = 'psb_' . substr(md5($kode . '|' . $nama . '|' . $idx), 0, 14);
+    $created = isset($raw['_created']) && is_numeric($raw['_created']) ? (int)$raw['_created'] : ($defaultCreated ?? 0);
+
+    return [
+        'id' => $id,
+        'kode' => $kode,
+        'nama' => $nama,
+        'jk' => $jk,
+        'jenjang' => $jenjang,
+        'program' => $program,
+        'asalSekolah' => $asal,
+        'alamat' => $alamat,
+        'tanggalDaftar' => $tgl,
+        'status' => $status,
+        'tahunAjaran' => $ta,
+        '_created' => $created,
+    ];
 }
 
 function portalKeyValid(array $envVars): bool {
